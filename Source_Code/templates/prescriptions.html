@@ -1,0 +1,321 @@
+{% extends "base.html" %}
+{% block title %}Prescriptions &amp; Patients{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Prescriptions &amp; Patients</h1>
+    <p>Search or register patients, add multiple medicines with individual dosage instructions, and dispense directly into sales.</p>
+  </div>
+</div>
+
+<!-- NEW PRESCRIPTION & AUTO-DISPENSE WORKSPACE -->
+<div class="card">
+  <div class="card-header">
+    <h2>New Prescription &amp; Automatic Dispensing</h2>
+    <span class="badge badge-blue">Pharmacist Verified</span>
+  </div>
+  <div class="card-body">
+    <form method="post" action="{{ url_for('add_prescription') }}" id="rxForm">
+      <!-- ROW 1: SEARCHABLE PATIENT + RX METADATA -->
+      <div class="form-grid-3" style="margin-bottom:12px;">
+        <div class="field" style="grid-column: span 2;">
+          <label>Patient Name (Type to search existing patient or enter a new name)</label>
+          <input type="text" name="customer_name" list="rxPatientList" required autocomplete="off"
+                 placeholder="Start typing patient name (e.g. Zeynep Aydin) or enter a brand-new patient...">
+          <datalist id="rxPatientList">
+            {% for c in customers %}
+            <option value="{{ c.first_name }} {{ c.last_name }}">{{ c.insurance_provider or 'None' }} • {{ c.phone }} • ID {{ c.national_id }}</option>
+            {% endfor %}
+          </datalist>
+        </div>
+        <div class="field">
+          <label>Prescription / e-Rx Code</label>
+          <input name="prescription_code" value="{{ suggested_rx }}" required placeholder="RX-2026-2009">
+        </div>
+      </div>
+
+      <div style="display:grid; grid-template-columns: 1.2fr 1.2fr 0.8fr 0.8fr; gap:12px; margin-bottom:12px;">
+        <div class="field">
+          <label>Prescribing Doctor</label>
+          <input name="prescribing_doctor" required placeholder="e.g. Dr. Hakan Bulut">
+        </div>
+        <div class="field">
+          <label>Verifying Pharmacist</label>
+          <select name="pharmacist_id" required>
+            {% for ph in pharmacists %}
+            <option value="{{ ph.employee_id }}">{{ ph.full_name }} ({{ ph.license_number }})</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label>Issue Date</label>
+          <input type="date" name="issue_date" value="{{ today_str }}" required>
+        </div>
+        <div class="field">
+          <label>Valid Until</label>
+          <input type="date" name="expiry_date" value="{{ expiry_default }}" required>
+        </div>
+      </div>
+
+      <details style="margin-bottom:14px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px 12px;">
+        <summary style="cursor:pointer; font-size:12px; font-weight:600; color:#475569;">+ Optional details (for a brand-new patient or clinical notes)</summary>
+        <div class="form-grid-3" style="margin-top:10px;">
+          <div class="field"><label>Patient Phone</label><input name="customer_phone" placeholder="+90-532-000-0000"></div>
+          <div class="field">
+            <label>Insurance Provider</label>
+            <select name="customer_insurance">
+              <option value="SGK">SGK</option>
+              <option value="Allianz Saglik">Allianz Saglik</option>
+              <option value="Acibadem Sigorta">Acibadem Sigorta</option>
+              <option value="AXA Sigorta">AXA Sigorta</option>
+              <option value="None">None (Self-Pay)</option>
+            </select>
+          </div>
+          <div class="field"><label>Clinical Notes</label><input name="notes" placeholder="Allergy checks or pharmacist notes"></div>
+        </div>
+      </details>
+
+      <!-- MULTI-MEDICINE LIST WITH INDIVIDUAL DOSAGE INSTRUCTIONS -->
+      <div style="border-top:1px solid #e2e8f0; padding-top:14px; margin-bottom:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <label style="font-size:12px; font-weight:700; color:#0f172a; text-transform:uppercase; letter-spacing:0.04em;">
+            Prescribed Medicines &amp; Individual Dosage Instructions
+          </label>
+          <button type="button" class="btn btn-outline btn-sm" onclick="addRxRow()">+ Add Another Medicine</button>
+        </div>
+
+        <div style="display:grid; grid-template-columns: 1.45fr 68px 1.65fr 78px 32px; gap:8px; margin-bottom:5px; font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase;">
+          <div>Medicine (Available Stock)</div>
+          <div style="text-align:right;">Qty</div>
+          <div>Dosage / Usage Instructions (Per Medicine)</div>
+          <div style="text-align:right;">Subtotal</div>
+          <div></div>
+        </div>
+
+        <div id="rxRows" style="display:flex; flex-direction:column; gap:8px;">
+          <div class="rx-row" style="display:grid; grid-template-columns: 1.45fr 68px 1.65fr 78px 32px; gap:8px; align-items:center;">
+            <select name="medicine_id" class="rx-med-select" onchange="recalcRx()" required
+                    style="min-width:0; width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:7px; font-size:12.5px; background:#fff;">
+              {% for m in medicines %}
+              <option value="{{ m.medicine_id }}" data-price="{{ m.unit_price }}" data-stock="{{ m.usable_stock }}">
+                {{ m.medicine_name }} {{ m.strength }} — ${{ "%.2f"|format(m.unit_price) }} ({{ m.usable_stock }} in stock)
+              </option>
+              {% endfor %}
+            </select>
+            <input type="number" name="prescribed_qty" class="rx-qty-input" value="1" min="1" oninput="recalcRx()" required
+                   style="min-width:0; width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:7px; font-size:13px; text-align:right;">
+            <input type="text" name="dosage_instructions" required placeholder="e.g. 1 tablet every 12 hours after meals"
+                   style="min-width:0; width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:7px; font-size:12.5px;">
+            <div class="rx-line-sub num" style="font-weight:700; font-size:13px; color:#0f172a;">$0.00</div>
+            <button type="button" class="btn btn-outline btn-sm rx-remove-btn" onclick="removeRxRow(this)" title="Remove medicine"
+                    style="padding:5px; justify-content:center; visibility:hidden;">&times;</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- AUTO-SELL & SUBMIT BAR -->
+      <div style="background:#0f172a; color:#fff; border-radius:10px; padding:14px 18px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px;">
+        <div style="display:flex; align-items:center; gap:18px; flex-wrap:wrap;">
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13.5px; font-weight:600; color:#f8fafc;">
+            <input type="checkbox" name="auto_sell" value="1" id="autoSellCheck" checked onchange="toggleAutoSell()"
+                   style="width:17px; height:17px; accent-color:#14b8a6;">
+            Dispense &amp; Create Sale Automatically
+          </label>
+          <div id="rxPaymentWrap" style="display:flex; align-items:center; gap:8px;">
+            <span style="font-size:12px; color:#94a3b8;">Payment:</span>
+            <select name="payment_method" style="padding:6px 10px; border-radius:6px; border:1px solid #334155; background:#1e293b; color:#fff; font-size:12.5px;">
+              <option value="Insurance">Insurance</option>
+              <option value="Credit Card">Credit Card</option>
+              <option value="Cash">Cash</option>
+              <option value="Debit Card">Debit Card</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:18px;">
+          <div style="text-align:right;">
+            <div style="font-size:10.5px; color:#94a3b8; text-transform:uppercase; letter-spacing:0.05em;">Estimated Sale Total</div>
+            <div id="rxGrandTotal" style="font-size:22px; font-weight:800; color:#5eead4; font-variant-numeric:tabular-nums;">$0.00</div>
+          </div>
+          <button type="submit" id="rxSubmitBtn" class="btn btn-primary" style="padding:10px 20px; font-size:13.5px;">Save &amp; Complete Sale</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- OPTIONAL DETAILED PATIENT REGISTRATION DRAWER -->
+<details class="action-drawer">
+  <summary><span>+ Register Full Patient Profile (National ID, DOB, Address)</span><span style="font-size:11.5px; color:#64748b;">Expand Form</span></summary>
+  <div class="card-body">
+    <form method="post" action="{{ url_for('add_customer') }}">
+      <div class="form-grid-3">
+        <div class="field"><label>First Name</label><input name="first_name" required></div>
+        <div class="field"><label>Last Name</label><input name="last_name" required></div>
+        <div class="field"><label>National ID</label><input name="national_id" required placeholder="10999888777"></div>
+        <div class="field"><label>Phone Number</label><input name="phone" required placeholder="+90-532-555-9999"></div>
+        <div class="field"><label>Email Address</label><input type="email" name="email" placeholder="patient@mail.com"></div>
+        <div class="field"><label>Date of Birth</label><input type="date" name="date_of_birth" value="1990-05-15" required></div>
+        <div class="field"><label>Insurance Provider</label><input name="insurance_provider" value="SGK"></div>
+        <div class="field" style="grid-column: span 2;"><label>Address</label><input name="address" placeholder="District, City"></div>
+      </div>
+      <div style="margin-top:14px;"><button class="btn btn-primary" type="submit">Register Patient</button></div>
+    </form>
+  </div>
+</details>
+
+<!-- PRESCRIPTIONS QUEUE WITH LIVE SEARCH -->
+<div class="card">
+  <div class="card-header">
+    <h2>Prescriptions History &amp; Queue ({{ rx_list|length }})</h2>
+    <input type="text" id="rxSearchInput" oninput="filterTable('rxSearchInput', 'rxTableBody')"
+           placeholder="Search patient, Rx code, doctor, medicine..."
+           style="width:270px; padding:6px 10px; border:1px solid #cbd5e1; border-radius:7px; font-size:12.5px;">
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>Rx Code</th>
+        <th>Patient &amp; Insurance</th>
+        <th>Prescribing Doctor</th>
+        <th>Verified By</th>
+        <th>Prescribed Medicines &amp; Dosage</th>
+        <th>Valid Until</th>
+        <th>Status</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody id="rxTableBody">
+      {% for rx in rx_list %}
+      <tr>
+        <td class="mono"><strong>{{ rx.prescription_code }}</strong></td>
+        <td><strong>{{ rx.customer_name }}</strong><br><span style="color:#64748b; font-size:11.5px;">{{ rx.insurance_provider }}</span></td>
+        <td>{{ rx.prescribing_doctor }}</td>
+        <td><strong>{{ rx.pharmacist_name }}</strong><br><span class="mono" style="color:#1d4ed8; font-size:11px;">{{ rx.license_number }}</span></td>
+        <td>
+          {% for it in items_by_rx.get(rx.prescription_id, []) %}
+            <div style="font-size:12px; margin-bottom:2px;">
+              <strong>{{ it.medicine_name }}</strong> &times;{{ it.prescribed_qty }}
+              <span style="color:#475569;">— {{ it.dosage_instructions }}</span>
+            </div>
+          {% endfor %}
+        </td>
+        <td class="mono">{{ rx.expiry_date }}</td>
+        <td>
+          {% if rx.status == 'Dispensed' %}<span class="badge badge-green">Dispensed</span>
+          {% elif rx.status == 'Pending' %}<span class="badge badge-amber">Pending</span>
+          {% elif rx.status == 'Expired' %}<span class="badge badge-red">Expired</span>
+          {% else %}<span class="badge badge-slate">{{ rx.status }}</span>{% endif %}
+        </td>
+        <td>
+          {% if rx.status == 'Pending' %}
+          <form method="post" action="{{ url_for('update_prescription_status', prescription_id=rx.prescription_id) }}" style="display:flex; gap:4px; align-items:center; margin:0;">
+            <input type="hidden" name="action" value="dispense_and_sell">
+            <select name="payment_method" style="padding:3px 5px; font-size:11px; border:1px solid #cbd5e1; border-radius:5px;">
+              <option value="Insurance">Insurance</option>
+              <option value="Credit Card">Card</option>
+              <option value="Cash">Cash</option>
+            </select>
+            <button type="submit" class="btn btn-primary btn-sm" style="padding:4px 8px; font-size:11px;">Dispense &amp; Sell</button>
+          </form>
+          {% else %}
+          <span style="color:#64748b; font-size:12px;">Closed</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<!-- REGISTERED PATIENTS DIRECTORY WITH LIVE SEARCH -->
+<div class="card">
+  <div class="card-header">
+    <h2>Registered Patients Directory ({{ customers|length }})</h2>
+    <input type="text" id="patientSearchInput" oninput="filterTable('patientSearchInput', 'patientTableBody')"
+           placeholder="Search patient by name, phone, ID..."
+           style="width:270px; padding:6px 10px; border:1px solid #cbd5e1; border-radius:7px; font-size:12.5px;">
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>Patient Name</th>
+        <th>National ID</th>
+        <th>Phone</th>
+        <th>Insurance</th>
+        <th>Date of Birth</th>
+        <th>Address</th>
+      </tr>
+    </thead>
+    <tbody id="patientTableBody">
+      {% for c in customers %}
+      <tr>
+        <td><strong>{{ c.first_name }} {{ c.last_name }}</strong></td>
+        <td class="mono" style="color:#475569;">{{ c.national_id }}</td>
+        <td class="mono">{{ c.phone }}</td>
+        <td><span class="badge {{ 'badge-blue' if c.insurance_provider and c.insurance_provider != 'None' else 'badge-slate' }}">{{ c.insurance_provider or 'None' }}</span></td>
+        <td class="mono">{{ c.date_of_birth }}</td>
+        <td style="color:#475569;">{{ c.address or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<script>
+function recalcRx() {
+  let grand = 0;
+  const rows = document.querySelectorAll('#rxRows .rx-row');
+  rows.forEach(row => {
+    const sel = row.querySelector('.rx-med-select');
+    const qty = parseInt(row.querySelector('.rx-qty-input').value || '0', 10);
+    const opt = sel.options[sel.selectedIndex];
+    const price = parseFloat(opt ? opt.dataset.price : '0');
+    const sub = Math.max(0, qty) * price;
+    row.querySelector('.rx-line-sub').textContent = '$' + sub.toFixed(2);
+    row.querySelector('.rx-remove-btn').style.visibility = rows.length > 1 ? 'visible' : 'hidden';
+    grand += sub;
+  });
+  document.getElementById('rxGrandTotal').textContent = '$' + grand.toFixed(2);
+}
+
+function addRxRow() {
+  const container = document.getElementById('rxRows');
+  const first = container.querySelector('.rx-row');
+  const clone = first.cloneNode(true);
+  clone.querySelector('.rx-qty-input').value = 1;
+  clone.querySelector('input[name="dosage_instructions"]').value = '';
+  const sel = clone.querySelector('.rx-med-select');
+  if (sel.options.length > 1) {
+    sel.selectedIndex = Math.min(container.children.length, sel.options.length - 1);
+  }
+  container.appendChild(clone);
+  recalcRx();
+}
+
+function removeRxRow(btn) {
+  const container = document.getElementById('rxRows');
+  if (container.children.length > 1) {
+    btn.closest('.rx-row').remove();
+    recalcRx();
+  }
+}
+
+function toggleAutoSell() {
+  const checked = document.getElementById('autoSellCheck').checked;
+  document.getElementById('rxPaymentWrap').style.display = checked ? 'flex' : 'none';
+  document.getElementById('rxSubmitBtn').textContent = checked ? 'Save & Complete Sale' : 'Save as Pending Prescription';
+}
+
+function filterTable(inputId, tbodyId) {
+  const q = document.getElementById(inputId).value.trim().toLowerCase();
+  document.querySelectorAll('#' + tbodyId + ' tr').forEach(tr => {
+    tr.style.display = tr.textContent.toLowerCase().includes(q) ? '' : 'none';
+  });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  recalcRx();
+  toggleAutoSell();
+});
+</script>
+{% endblock %}

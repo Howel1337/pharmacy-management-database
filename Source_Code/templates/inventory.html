@@ -1,0 +1,259 @@
+{% extends "base.html" %}
+{% block title %}Inventory &amp; Expiry{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Inventory &amp; Expiration Control</h1>
+    <p>Unified stock management, expiration monitoring, batch sorting, filtering, quick restock, and quarantine disposal.</p>
+  </div>
+</div>
+
+<!-- 4 CLICKABLE KPI SUMMARY CARDS -->
+<div class="kpi-grid">
+  <a href="{{ url_for('inventory', expiry='all', sort=sort_by) }}" class="kpi-card kpi-teal" style="text-decoration:none; color:inherit;">
+    <div class="kpi-label">Active Catalog / Usable Stock</div>
+    <div class="kpi-val">{{ inv_kpis.total_medicines }} <span style="font-size:15px; color:#64748b;">({{ inv_kpis.usable_units }} u)</span></div>
+    <div class="kpi-sub">Click to view all batches</div>
+  </a>
+  <a href="{{ url_for('inventory', expiry='expired', sort='expiry_asc') }}" class="kpi-card kpi-red" style="text-decoration:none; color:inherit;">
+    <div class="kpi-label">Expired Quarantine Stock</div>
+    <div class="kpi-val">{{ inv_kpis.expired_batches }} <span style="font-size:15px; color:#64748b;">({{ inv_kpis.expired_units }} u)</span></div>
+    <div class="kpi-sub">Blocked from POS • Click to filter</div>
+  </a>
+  <a href="{{ url_for('inventory', expiry='alerts', sort='expiry_asc') }}" class="kpi-card kpi-amber" style="text-decoration:none; color:inherit;">
+    <div class="kpi-label">Expiring Soon (&le;90 Days)</div>
+    <div class="kpi-val">{{ inv_kpis.critical_30 + inv_kpis.warning_90 }}</div>
+    <div class="kpi-sub">{{ inv_kpis.critical_30 }} critical (&le;30d) • {{ inv_kpis.warning_90 }} upcoming</div>
+  </a>
+  <a href="{{ url_for('inventory', status='Low Stock', sort='qty_asc') }}" class="kpi-card kpi-blue" style="text-decoration:none; color:inherit;">
+    <div class="kpi-label">Low-Stock Reorder Alerts</div>
+    <div class="kpi-val">{{ inv_kpis.low_stock }}</div>
+    <div class="kpi-sub">At or below reorder threshold</div>
+  </a>
+</div>
+
+<!-- UNIFIED SEARCH, FILTER & SORT TOOLBAR -->
+<div class="card">
+  <div class="card-body" style="padding:14px 20px;">
+    <form method="get" style="display:grid; grid-template-columns: 1.6fr 1fr 1fr 1fr 1.25fr auto; gap:10px; align-items:flex-end;">
+      <div class="field">
+        <label>Search (Name / Generic / Barcode / Batch)</label>
+        <input type="text" name="q" value="{{ q }}" placeholder="e.g. Augmentin, CIP-2025, 8699...">
+      </div>
+      <div class="field">
+        <label>Category</label>
+        <select name="category" onchange="this.form.submit()">
+          <option value="">All Categories</option>
+          {% for c in categories %}
+          <option value="{{ c }}" {{ 'selected' if cat == c }}>{{ c }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>Expiry Condition</label>
+        <select name="expiry" onchange="this.form.submit()">
+          <option value="all" {{ 'selected' if expiry_filter == 'all' }}>All Batches</option>
+          <option value="alerts" {{ 'selected' if expiry_filter == 'alerts' }}>All Expiry Alerts (&le;90d)</option>
+          <option value="expired" {{ 'selected' if expiry_filter == 'expired' }}>Expired Only</option>
+          <option value="30" {{ 'selected' if expiry_filter == '30' }}>Critical (&le;30 Days)</option>
+          <option value="90" {{ 'selected' if expiry_filter == '90' }}>Upcoming (31–90 Days)</option>
+          <option value="valid" {{ 'selected' if expiry_filter == 'valid' }}>Good (&gt;90 Days)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Stock Level</label>
+        <select name="status" onchange="this.form.submit()">
+          <option value="">All Stock Levels</option>
+          <option value="Low Stock" {{ 'selected' if status_filter == 'Low Stock' }}>Low Stock</option>
+          <option value="Out of Stock" {{ 'selected' if status_filter == 'Out of Stock' }}>Out of Stock</option>
+          <option value="In Stock" {{ 'selected' if status_filter == 'In Stock' }}>In Stock</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Sort By</label>
+        <select name="sort" onchange="this.form.submit()">
+          <option value="expiry_asc" {{ 'selected' if sort_by == 'expiry_asc' }}>Expiry: Expired &amp; Soonest First</option>
+          <option value="expiry_desc" {{ 'selected' if sort_by == 'expiry_desc' }}>Expiry: Latest First</option>
+          <option value="qty_asc" {{ 'selected' if sort_by == 'qty_asc' }}>Stock Qty: Low to High</option>
+          <option value="qty_desc" {{ 'selected' if sort_by == 'qty_desc' }}>Stock Qty: High to Low</option>
+          <option value="name_asc" {{ 'selected' if sort_by == 'name_asc' }}>Medicine Name (A–Z)</option>
+          <option value="price_desc" {{ 'selected' if sort_by == 'price_desc' }}>Unit Price: High to Low</option>
+          <option value="price_asc" {{ 'selected' if sort_by == 'price_asc' }}>Unit Price: Low to High</option>
+        </select>
+      </div>
+      <div style="display:flex; gap:6px;">
+        <button type="submit" class="btn btn-primary">Apply</button>
+        <a href="{{ url_for('inventory') }}" class="btn btn-outline">Reset</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- QUICK EXPIRY FILTER TABS -->
+<div class="tabs">
+  <a href="{{ url_for('inventory', q=q, category=cat, status=status_filter, expiry='all', sort=sort_by) }}" class="tab {{ 'active' if expiry_filter=='all' }}">All Batches</a>
+  <a href="{{ url_for('inventory', q=q, category=cat, status=status_filter, expiry='alerts', sort='expiry_asc') }}" class="tab {{ 'active' if expiry_filter=='alerts' }}">All Expiry Alerts (&le;90d)</a>
+  <a href="{{ url_for('inventory', q=q, category=cat, status=status_filter, expiry='expired', sort='expiry_asc') }}" class="tab {{ 'active' if expiry_filter=='expired' }}">Expired Quarantine</a>
+  <a href="{{ url_for('inventory', q=q, category=cat, status=status_filter, expiry='30', sort='expiry_asc') }}" class="tab {{ 'active' if expiry_filter=='30' }}">Critical (&le;30d)</a>
+  <a href="{{ url_for('inventory', q=q, category=cat, status=status_filter, expiry='90', sort='expiry_asc') }}" class="tab {{ 'active' if expiry_filter=='90' }}">Upcoming (31–90d)</a>
+  <a href="{{ url_for('inventory', q=q, category=cat, status=status_filter, expiry='valid', sort=sort_by) }}" class="tab {{ 'active' if expiry_filter=='valid' }}">Good Stock (&gt;90d)</a>
+</div>
+
+<!-- COLLAPSIBLE ACTION DRAWERS -->
+<div class="grid-2" style="margin-bottom:4px;">
+  <details class="action-drawer">
+    <summary><span>+ Register New Medicine</span><span style="font-size:11.5px; color:#64748b;">Expand Form</span></summary>
+    <div class="card-body">
+      <form method="post" action="{{ url_for('add_medicine') }}">
+        <div class="form-grid">
+          <div class="field"><label>Barcode</label><input name="barcode" required placeholder="8699501000999"></div>
+          <div class="field"><label>Medicine Name</label><input name="medicine_name" required placeholder="e.g. Arveles"></div>
+          <div class="field"><label>Generic Name</label><input name="generic_name" required placeholder="Dexketoprofen"></div>
+          <div class="field"><label>Category</label><input name="category" required placeholder="Analgesic"></div>
+          <div class="field"><label>Dosage Form</label><input name="dosage_form" required placeholder="Tablet"></div>
+          <div class="field"><label>Strength</label><input name="strength" required placeholder="25 mg"></div>
+          <div class="field"><label>Unit Price ($)</label><input name="unit_price" type="number" step="0.01" min="0.01" required></div>
+          <div class="field"><label>Reorder Threshold</label><input name="reorder_level" type="number" min="0" value="20" required></div>
+          <div class="field">
+            <label>Supplier</label>
+            <select name="supplier_id" required>
+              {% for s in suppliers %}<option value="{{ s.supplier_id }}">{{ s.supplier_name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label>Dispensing Type</label>
+            <select name="requires_prescription"><option value="0">Over-the-Counter (OTC)</option><option value="1">Prescription Required (Rx)</option></select>
+          </div>
+        </div>
+        <div style="margin-top:14px;"><button class="btn btn-primary" type="submit">Save Medicine</button></div>
+      </form>
+    </div>
+  </details>
+
+  <details class="action-drawer">
+    <summary><span>+ Receive New Stock Batch</span><span style="font-size:11.5px; color:#64748b;">Expand Form</span></summary>
+    <div class="card-body">
+      <form method="post" action="{{ url_for('add_batch') }}">
+        <div class="form-grid">
+          <div class="field">
+            <label>Medicine</label>
+            <select name="medicine_id" required>
+              {% for am in all_meds %}<option value="{{ am.medicine_id }}">{{ am.medicine_name }} ({{ am.strength }})</option>{% endfor %}
+            </select>
+          </div>
+          <div class="field"><label>Batch Number</label><input name="batch_number" required placeholder="NEW-2026-B1"></div>
+          <div class="field"><label>Quantity Received</label><input name="quantity_in_stock" type="number" min="0" value="40" required></div>
+          <div class="field"><label>Shelf Location</label><input name="shelf_location" required placeholder="A-05"></div>
+          <div class="field"><label>Manufacture Date</label><input name="manufacture_date" type="date" value="2026-10-01" required></div>
+          <div class="field"><label>Expiry Date</label><input name="expiry_date" type="date" value="2028-10-01" required></div>
+        </div>
+        <div style="margin-top:14px;"><button class="btn btn-primary" type="submit">Receive Batch</button></div>
+      </form>
+    </div>
+  </details>
+</div>
+
+<!-- UNIFIED BATCH INVENTORY & EXPIRATION TABLE -->
+<div class="card">
+  <div class="card-header">
+    <h2>Batch Stock &amp; Expiration Ledger ({{ batches|length }} Batches)</h2>
+    <span style="font-size:12px; color:#64748b;">Sorted by selected order • Expired batches highlighted for immediate action</span>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>Medicine &amp; Batch</th>
+        <th>Shelf</th>
+        <th class="num">Unit Price</th>
+        <th class="num">In Stock</th>
+        <th>Expiry Date</th>
+        <th class="num">Days Left</th>
+        <th>Condition</th>
+        <th>Supplier</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for b in batches %}
+      <tr style="{{ 'background:#fef2f2;' if b.expiry_status == 'Expired' and b.quantity_in_stock > 0 else '' }}">
+        <td>
+          <strong>{{ b.medicine_name }}</strong> <span style="color:#64748b; font-size:11.5px;">{{ b.strength }}</span>
+          <br><span class="mono" style="color:#475569;">{{ b.batch_number }}</span> • <span style="color:#64748b; font-size:11.5px;">{{ b.category }}</span>
+        </td>
+        <td class="mono">{{ b.shelf_location }}</td>
+        <td class="num">${{ "%.2f"|format(b.unit_price) }}</td>
+        <td class="num"><strong>{{ b.quantity_in_stock }}</strong></td>
+        <td class="mono">{{ b.expiry_date }}</td>
+        <td class="num"><strong>{{ b.days_until_expiry }}d</strong></td>
+        <td>
+          {% if b.expiry_status == 'Expired' %}<span class="badge badge-red">Expired</span>
+          {% elif '30d' in b.expiry_status %}<span class="badge badge-amber">Critical &lt;30d</span>
+          {% elif '90d' in b.expiry_status %}<span class="badge badge-blue">Warning &lt;90d</span>
+          {% else %}<span class="badge badge-green">Good</span>{% endif %}
+        </td>
+        <td>{{ b.supplier_name }}<br><span class="mono" style="color:#64748b; font-size:11px;">{{ b.supplier_phone }}</span></td>
+        <td>
+          {% if b.expiry_status == 'Expired' and b.quantity_in_stock > 0 %}
+            <form method="post" action="{{ url_for('dispose_batch', inventory_id=b.inventory_id, expiry=expiry_filter) }}" style="margin:0;">
+              <button type="submit" class="btn btn-danger btn-sm">Dispose</button>
+            </form>
+          {% elif b.quantity_in_stock == 0 and b.shelf_location == 'DISPOSED' %}
+            <span class="badge badge-slate">Disposed</span>
+          {% else %}
+            <form method="post" action="{{ url_for('restock_batch', inventory_id=b.inventory_id) }}" style="display:inline-flex; gap:5px; margin:0;">
+              <input type="number" name="add_qty" value="15" min="1" style="width:54px; padding:4px 6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;">
+              <button type="submit" class="btn btn-outline btn-sm">+ Add</button>
+            </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="9" style="text-align:center; color:#64748b; padding:24px;">No inventory batches match the current filters.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<!-- AGGREGATED MEDICINE CATALOG SUMMARY -->
+<div class="card">
+  <div class="card-header">
+    <h2>Medicine Catalog Summary ({{ medicines|length }} Products)</h2>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>Medicine &amp; Generic</th>
+        <th>Category</th>
+        <th>Supplier</th>
+        <th class="num">Unit Price</th>
+        <th class="num">Usable Stock</th>
+        <th class="num">Reorder Lvl</th>
+        <th>Nearest Valid Expiry</th>
+        <th>Stock Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for m in medicines %}
+      <tr>
+        <td>
+          <strong>{{ m.medicine_name }}</strong>
+          {% if m.requires_prescription %}<span class="badge badge-blue" style="margin-left:4px;">Rx</span>{% endif %}
+          <br><span style="color:#64748b; font-size:11.5px;">{{ m.generic_name }} • <span class="mono">{{ m.barcode }}</span></span>
+        </td>
+        <td>{{ m.category }}</td>
+        <td>{{ m.supplier_name }}</td>
+        <td class="num">${{ "%.2f"|format(m.unit_price) }}</td>
+        <td class="num"><strong>{{ m.usable_stock }}</strong>{% if m.expired_stock > 0 %} <span style="color:#b91c1c; font-size:11px;">(+{{ m.expired_stock }} exp)</span>{% endif %}</td>
+        <td class="num">{{ m.reorder_level }}</td>
+        <td class="mono">{{ m.nearest_valid_expiry or '—' }}</td>
+        <td>
+          {% if m.stock_status == 'In Stock' %}<span class="badge badge-green">In Stock</span>
+          {% elif m.stock_status == 'Low Stock' %}<span class="badge badge-amber">Low Stock</span>
+          {% else %}<span class="badge badge-red">Out of Stock</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

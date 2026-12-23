@@ -1,0 +1,226 @@
+{% extends "base.html" %}
+{% block title %}Sales Reports{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Sales &amp; Inventory Reports</h1>
+    <p>Filter revenue and sales performance by <strong>Week</strong>, <strong>Month</strong>, <strong>Year</strong>, or <strong>All Time</strong> — showing: <strong>{{ period_label }}</strong>.</p>
+  </div>
+  <div>
+    <a href="{{ url_for('sql_console') }}" class="btn btn-outline">Open Smart Reports</a>
+  </div>
+</div>
+
+<!-- PERIOD SUMMARY KPI CARDS (WEEK / MONTH / YEAR / ALL TIME) -->
+<div class="kpi-grid">
+  <a href="{{ url_for('reports', period='week') }}" class="kpi-card {{ 'kpi-teal' if period=='week' else '' }}" style="text-decoration:none; color:inherit; {{ 'border-color:#0f766e; border-width:2px;' if period=='week' else '' }}">
+    <div class="kpi-label">This Week (7 Days)</div>
+    <div class="kpi-val">${{ "%.2f"|format(period_cards.week.revenue) }}</div>
+    <div class="kpi-sub">{{ period_cards.week.count }} completed sales</div>
+  </a>
+  <a href="{{ url_for('reports', period='month') }}" class="kpi-card {{ 'kpi-teal' if period=='month' else '' }}" style="text-decoration:none; color:inherit; {{ 'border-color:#0f766e; border-width:2px;' if period=='month' else '' }}">
+    <div class="kpi-label">This Month (30 Days)</div>
+    <div class="kpi-val">${{ "%.2f"|format(period_cards.month.revenue) }}</div>
+    <div class="kpi-sub">{{ period_cards.month.count }} completed sales</div>
+  </a>
+  <a href="{{ url_for('reports', period='year') }}" class="kpi-card {{ 'kpi-teal' if period=='year' else '' }}" style="text-decoration:none; color:inherit; {{ 'border-color:#0f766e; border-width:2px;' if period=='year' else '' }}">
+    <div class="kpi-label">This Year (365 Days)</div>
+    <div class="kpi-val">${{ "%.2f"|format(period_cards.year.revenue) }}</div>
+    <div class="kpi-sub">{{ period_cards.year.count }} completed sales</div>
+  </a>
+  <a href="{{ url_for('reports', period='all') }}" class="kpi-card kpi-blue" style="text-decoration:none; color:inherit; {{ 'border-color:#1d4ed8; border-width:2px;' if period=='all' else '' }}">
+    <div class="kpi-label">All Time Total</div>
+    <div class="kpi-val">${{ "%.2f"|format(period_cards.all.revenue) }}</div>
+    <div class="kpi-sub">{{ period_cards.all.count }} completed sales</div>
+  </a>
+</div>
+
+<!-- PERIOD TABS -->
+<div class="tabs">
+  <a href="{{ url_for('reports', period='week') }}" class="tab {{ 'active' if period=='week' }}">This Week (7d)</a>
+  <a href="{{ url_for('reports', period='month') }}" class="tab {{ 'active' if period=='month' }}">This Month (30d)</a>
+  <a href="{{ url_for('reports', period='year') }}" class="tab {{ 'active' if period=='year' }}">This Year (365d)</a>
+  <a href="{{ url_for('reports', period='all') }}" class="tab {{ 'active' if period=='all' }}">All Time</a>
+</div>
+
+<!-- MONTHLY TREND & PAYMENT BREAKDOWN -->
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header"><h2>Revenue by Therapeutic Category ({{ period_label }})</h2></div>
+    <table>
+      <thead>
+        <tr>
+          <th>Category</th>
+          <th class="num">Sales</th>
+          <th class="num">Units</th>
+          <th class="num">Avg Price</th>
+          <th class="num">Revenue</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in by_category %}
+        <tr>
+          <td>
+            <strong>{{ r.category }}</strong>
+            <div class="bar-track" style="margin-top:4px; height:6px;">
+              <div class="bar-fill" style="width: {{ (r.revenue / max_cat * 100)|round(1) }}%;"></div>
+            </div>
+          </td>
+          <td class="num">{{ r.transactions }}</td>
+          <td class="num">{{ r.units_sold }}</td>
+          <td class="num">${{ "%.2f"|format(r.avg_price) }}</td>
+          <td class="num"><strong>${{ "%.2f"|format(r.revenue) }}</strong></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" style="text-align:center; color:#64748b; padding:16px;">No sales recorded in this period.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div>
+    <div class="card">
+      <div class="card-header"><h2>Revenue by Payment Method ({{ period_label }})</h2></div>
+      <table>
+        <thead>
+          <tr>
+            <th>Payment Method</th>
+            <th class="num">Receipts</th>
+            <th class="num">Avg Receipt</th>
+            <th class="num">Largest Sale</th>
+            <th class="num">Total Revenue</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in by_payment %}
+          <tr>
+            <td><span class="badge badge-slate">{{ p.payment_method }}</span></td>
+            <td class="num">{{ p.transactions }}</td>
+            <td class="num">${{ "%.2f"|format(p.avg_basket) }}</td>
+            <td class="num">${{ "%.2f"|format(p.max_sale) }}</td>
+            <td class="num"><strong>${{ "%.2f"|format(p.revenue) }}</strong></td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5" style="text-align:center; color:#64748b; padding:16px;">No sales recorded in this period.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h2>Monthly Revenue Breakdown ({{ period_label }})</h2></div>
+      <table>
+        <thead>
+          <tr>
+            <th>Month</th>
+            <th class="num">Receipts</th>
+            <th class="num">Avg Receipt</th>
+            <th class="num">Revenue</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for m in monthly_trend %}
+          <tr>
+            <td class="mono">
+              <strong>{{ m.sales_month }}</strong>
+              <div class="bar-track" style="margin-top:4px; height:5px;">
+                <div class="bar-fill" style="width: {{ (m.month_revenue / max_month * 100)|round(1) }}%;"></div>
+              </div>
+            </td>
+            <td class="num">{{ m.receipt_count }}</td>
+            <td class="num">${{ "%.2f"|format(m.avg_receipt) }}</td>
+            <td class="num"><strong>${{ "%.2f"|format(m.month_revenue) }}</strong></td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" style="text-align:center; color:#64748b; padding:16px;">No monthly data in this period.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header"><h2>Top-Selling Medicines ({{ period_label }})</h2></div>
+    <table>
+      <thead>
+        <tr>
+          <th>Medicine</th>
+          <th>Category</th>
+          <th class="num">Units Sold</th>
+          <th class="num">Revenue</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in top_medicines %}
+        <tr>
+          <td><strong>{{ m.medicine_name }}</strong></td>
+          <td>{{ m.category }}</td>
+          <td class="num">{{ m.units_sold }}</td>
+          <td class="num"><strong>${{ "%.2f"|format(m.revenue) }}</strong></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" style="text-align:center; color:#64748b; padding:16px;">No medicines sold in this period.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><h2>Staff Sales Performance ({{ period_label }})</h2></div>
+    <table>
+      <thead>
+        <tr>
+          <th>Staff Member</th>
+          <th>Role &amp; License</th>
+          <th class="num">Sales</th>
+          <th class="num">Revenue</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in by_employee %}
+        <tr>
+          <td><strong>{{ e.employee_name }}</strong></td>
+          <td>
+            <span class="badge {{ 'badge-blue' if e.employee_type=='Pharmacist' else 'badge-green' }}">{{ e.employee_type }}</span>
+            <span class="mono" style="color:#64748b; margin-left:4px; font-size:11px;">{{ e.credential }}</span>
+          </td>
+          <td class="num">{{ e.sales_count }}</td>
+          <td class="num"><strong>${{ "%.2f"|format(e.total_revenue) }}</strong></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2>Active Valid Stock Valuation (Current Shelf Stock)</h2>
+    <strong style="color:var(--teal); font-size:15px;">Total Active Value: ${{ "%.2f"|format(total_valuation) }}</strong>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>Medicine</th>
+        <th>Category</th>
+        <th class="num">Valid Units</th>
+        <th class="num">Unit Price</th>
+        <th class="num">Total Stock Value</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for v in valuation %}
+      <tr>
+        <td><strong>{{ v.medicine_name }}</strong></td>
+        <td>{{ v.category }}</td>
+        <td class="num">{{ v.valid_units }}</td>
+        <td class="num">${{ "%.2f"|format(v.unit_price) }}</td>
+        <td class="num"><strong>${{ "%.2f"|format(v.stock_value) }}</strong></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

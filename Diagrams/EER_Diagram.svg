@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1060" viewBox="0 0 1600 1060">
+  <defs>
+    <style>
+      .bg { fill: #ffffff; }
+      .entity-box { fill: #f0fdfa; stroke: #0f766e; stroke-width: 2.2; rx: 4; }
+      .sub-entity-box { fill: #eff6ff; stroke: #1d4ed8; stroke-width: 2.2; rx: 4; }
+      .entity-text { font-family: 'Segoe UI', Arial, sans-serif; font-size: 13.5px; font-weight: 700; fill: #0f172a; text-anchor: middle; dominant-baseline: central; }
+      .rel-diamond { fill: #fefce8; stroke: #b45309; stroke-width: 2; }
+      .rel-text { font-family: 'Segoe UI', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #78350f; text-anchor: middle; dominant-baseline: central; }
+      .attr-oval { fill: #ffffff; stroke: #64748b; stroke-width: 1.4; }
+      .attr-pk-oval { fill: #f0fdf4; stroke: #15803d; stroke-width: 1.8; }
+      .attr-text { font-family: 'Segoe UI', Arial, sans-serif; font-size: 10.5px; fill: #1e293b; text-anchor: middle; dominant-baseline: central; }
+      .attr-pk-text { font-family: 'Segoe UI', Arial, sans-serif; font-size: 10.5px; font-weight: 700; fill: #14532d; text-anchor: middle; dominant-baseline: central; text-decoration: underline; }
+      .line { stroke: #334155; stroke-width: 1.6; fill: none; }
+      .line-thin { stroke: #94a3b8; stroke-width: 1.2; fill: none; }
+      .card-text { font-family: 'Segoe UI', Arial, sans-serif; font-size: 11.5px; font-weight: 700; fill: #be123c; text-anchor: middle; }
+      .legend-box { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1.2; rx: 8; }
+      .legend-title { font-family: 'Segoe UI', Arial, sans-serif; font-size: 12px; font-weight: 700; fill: #0f172a; }
+      .legend-text { font-family: 'Segoe UI', Arial, sans-serif; font-size: 11px; fill: #334155; }
+      .eer-circle { fill: #fef2f2; stroke: #b91c1c; stroke-width: 2.2; }
+      .eer-circle-text { font-family: 'Segoe UI', Arial, sans-serif; font-size: 16px; font-weight: 700; fill: #991b1b; text-anchor: middle; dominant-baseline: central; }
+      .note-text { font-family: 'Segoe UI', Arial, sans-serif; font-size: 10.5px; font-style: italic; fill: #475569; }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f766e" />
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8" />
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#b45309" />
+    </marker>
+  </defs>
+  <rect class="bg" x="0" y="0" width="1600" height="1060"/>
+  <rect x="0" y="0" width="1600" height="68" fill="#0f172a"/>
+  <text x="28" y="32" font-family="'Segoe UI', Arial, sans-serif" font-size="22" font-weight="700" fill="#ffffff">Enhanced Entity-Relationship (EER) Diagram — Specialization &amp; Relationships</text>
+  <text x="28" y="54" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#94a3b8">Pharmacy Management Database System — Elmasri &amp; Navathe (7th Ed.) Ch. 4 EER Notation</text>
+  <line class="line-thin" x1="200" y1="175" x2="110" y2="105"/>
+  <ellipse class="attr-pk-oval" cx="110" cy="105" rx="48" ry="15"/>
+  <text class="attr-pk-text" x="110" y="105">supplier_id</text>
+  <line class="line-thin" x1="200" y1="175" x2="265" y2="105"/>
+  <ellipse class="attr-oval" cx="265" cy="105" rx="68" ry="15"/>
+  <text class="attr-text" x="265" y="105">supplier_name, city</text>
+  <line class="line-thin" x1="640" y1="175" x2="545" y2="105"/>
+  <ellipse class="attr-pk-oval" cx="545" cy="105" rx="50" ry="15"/>
+  <text class="attr-pk-text" x="545" y="105">medicine_id</text>
+  <line class="line-thin" x1="640" y1="175" x2="725" y2="105"/>
+  <ellipse class="attr-oval" cx="725" cy="105" rx="66" ry="15"/>
+  <text class="attr-text" x="725" y="105">barcode, unit_price</text>
+  <line class="line-thin" x1="1160" y1="175" x2="1065" y2="105"/>
+  <ellipse class="attr-pk-oval" cx="1065" cy="105" rx="50" ry="15"/>
+  <text class="attr-pk-text" x="1065" y="105">inventory_id</text>
+  <line class="line-thin" x1="1160" y1="175" x2="1265" y2="105"/>
+  <ellipse class="attr-oval" cx="1265" cy="105" rx="86" ry="15"/>
+  <text class="attr-text" x="1265" y="105">batch_no, qty, expiry_date</text>
+  <line class="line-thin" x1="450" y1="445" x2="230" y2="415"/>
+  <ellipse class="attr-pk-oval" cx="230" cy="415" rx="56" ry="15"/>
+  <text class="attr-pk-text" x="230" y="415">prescription_id</text>
+  <line class="line-thin" x1="450" y1="445" x2="225" y2="468"/>
+  <ellipse class="attr-oval" cx="225" cy="468" rx="84" ry="15"/>
+  <text class="attr-text" x="225" y="468">prescribing_doctor, status</text>
+  <line class="line-thin" x1="820" y1="445" x2="820" y2="368"/>
+  <ellipse class="attr-pk-oval" cx="820" cy="368" rx="50" ry="15"/>
+  <text class="attr-pk-text" x="820" y="368">customer_id</text>
+  <line class="line-thin" x1="820" y1="445" x2="965" y2="378"/>
+  <ellipse class="attr-oval" cx="965" cy="378" rx="74" ry="15"/>
+  <text class="attr-text" x="965" y="378">national_id, insurance</text>
+  <line class="line-thin" x1="1160" y1="445" x2="1365" y2="410"/>
+  <ellipse class="attr-pk-oval" cx="1365" cy="410" rx="42" ry="15"/>
+  <text class="attr-pk-text" x="1365" y="410">sale_id</text>
+  <line class="line-thin" x1="1160" y1="445" x2="1410" y2="472"/>
+  <ellipse class="attr-oval" cx="1410" cy="472" rx="86" ry="15"/>
+  <text class="attr-text" x="1410" y="472">sale_date, payment, total</text>
+  <line class="line-thin" x1="820" y1="695" x2="620" y2="688"/>
+  <ellipse class="attr-pk-oval" cx="620" cy="688" rx="52" ry="15"/>
+  <text class="attr-pk-text" x="620" y="688">employee_id</text>
+  <line class="line-thin" x1="820" y1="695" x2="1045" y2="718"/>
+  <ellipse class="attr-oval" cx="1045" cy="718" rx="92" ry="15"/>
+  <text class="attr-text" x="1045" y="718">first_name, last_name, email</text>
+  <line class="line-thin" x1="820" y1="695" x2="1040" y2="762"/>
+  <ellipse class="attr-oval" cx="1040" cy="762" rx="104" ry="15"/>
+  <text class="attr-text" x="1040" y="762">hire_date, salary, employee_type</text>
+  <line class="line-thin" x1="450" y1="910" x2="215" y2="882"/>
+  <ellipse class="attr-oval" cx="215" cy="882" rx="72" ry="15"/>
+  <text class="attr-text" x="215" y="882">license_number (UQ)</text>
+  <line class="line-thin" x1="450" y1="910" x2="220" y2="932"/>
+  <ellipse class="attr-oval" cx="220" cy="932" rx="56" ry="15"/>
+  <text class="attr-text" x="220" y="932">specialization</text>
+  <line class="line-thin" x1="450" y1="910" x2="450" y2="995"/>
+  <ellipse class="attr-oval" cx="450" cy="995" rx="78" ry="15"/>
+  <text class="attr-text" x="450" y="995">can_approve_controlled</text>
+  <line class="line-thin" x1="1080" y1="910" x2="1345" y2="880"/>
+  <ellipse class="attr-oval" cx="1345" cy="880" rx="80" ry="15"/>
+  <text class="attr-text" x="1345" y="880">certification_code (UQ)</text>
+  <line class="line-thin" x1="1080" y1="910" x2="1340" y2="932"/>
+  <ellipse class="attr-oval" cx="1340" cy="932" rx="48" ry="15"/>
+  <text class="attr-text" x="1340" y="932">shift_type</text>
+  <line class="line-thin" x1="1080" y1="910" x2="1080" y2="995"/>
+  <ellipse class="attr-oval" cx="1080" cy="995" rx="64" ry="15"/>
+  <text class="attr-text" x="1080" y="995">register_assigned</text>
+  <line class="line" x1="272" y1="175" x2="362" y2="175"/>
+  <rect x="300" y="150" width="36" height="15" fill="#ffffff" fill-opacity="0.92" rx="3"/>
+  <text class="card-text" x="318" y="161">1</text>
+  <line class="line" x1="478.0" y1="177.4" x2="566.0" y2="177.4"/>
+  <line class="line" x1="478.0" y1="172.6" x2="566.0" y2="172.6"/>
+  <rect x="504" y="150" width="36" height="15" fill="#ffffff" fill-opacity="0.92" rx="3"/>
+  <text class="card-text" x="522" y="161">N</text>
+  <line class="line" x1="714" y1="175" x2="840" y2="175"/>
+  <rect x="758" y="150" width="36" height="15" fill="#ffffff" fill-opacity="0.92" rx="3"/>
+  <text class="card-text" x="776" y="161">1</text>
+  <line class="line" x1="960.0" y1="177.4" x2="1086.0" y2="177.4"/>
+  <line class="line" x1="960.0" y1="172.6" x2="1086.0" y2="172.6"/>
+  <rect x="1004" y="150" width="36" height="15" fill="#ffffff" fill-opacity="0.92" rx="3"/>
+  <text class="card-text" x="1022" y="161">N</text>
+  <line class="line" x1="618" y1="198" x2="565" y2="282"/>
+  <rect x="594" y="230" width="36" height="15" fill="#ffffff" fill-opacity="0.92" rx="3"/>
+  <text class="card-text" x="612" y="241">N</text>
+  <line class="line" x1="523.0" y1="336.7" x2="466.0" y2="420.7"/>
+  <line class="line" x1="527.0" y1="339.3" x2="470.0" y2="423.3"/>
+  <rect x="498" y="372" width="36" height="15" fill="#ffffff" fill-opacity="0.92" rx="3"/>
+  <text class="card-text" x="516" y="383">M</text>
+  <line class="line" x1="531.0" y1="447.4" x2="584.0" y2="447.4"/>
+  <line class="line" x1="531.0" y1="442.6" x2="584.0" y2="442.6"/>
+  <rect x="540" y="420" width="36" height="15" fill="#ffffff" fill-opacity="0.92" rx="3"/>
+  <text class="card-text" x="558" y="431">N</text>
+  <line class="line" x1="696" y1="445" x2="746" y2="445"/>
+  <rect x="702" y="420" width="36" height="15" fill="#ffffff" fill-opacity="0.92" rx="3"/>
+  <text class="card-text" x="720" y="431">1</text>
+  <line class="line" x1="894" y1="445" x2="936" y2="445"/>
+  <rect x="897" y="420" width="36" height="15" fill="#ffffff" fill-opacity="0.92" rx="3"/>
+  <text class="card-text" x="915" y="431">1</text>
+  <line class="line" x1="1044" y1="445" x2="1086" y2="445"/>
+  <rect x="1047" y="420" width="36" height="15" fill="#ffffff" fill-opacity="0.92" rx="3"/>
+  <text class="card-text" x="1065" y="431">N</text>
+  <line class="line" x1="500" y1="468" x2="766" y2="554"/>
+  <rect x="614" y="512" width="36" height="15" fill="#ffffff" fill-opacity="0.92" rx="3"/>
+  <text class="card-text" x="632" y="523">1</text>
+  <line class="line" x1="874" y1="554" x2="1105" y2="468"/>
+  <rect x="978" y="512" width="36" height="15" fill="#ffffff" fill-opacity="0.92" rx="3"/>
+  <text class="card-text" x="996" y="523">0..1</text>
+  <line class="line" x1="1160" y1="198" x2="1160" y2="280"/>
+  <rect x="1164" y="230" width="36" height="15" fill="#ffffff" fill-opacity="0.92" rx="3"/>
+  <text class="card-text" x="1182" y="241">N</text>
+  <line class="line" x1="1157.6" y1="340.0" x2="1157.6" y2="422.0"/>
+  <line class="line" x1="1162.4" y1="340.0" x2="1162.4" y2="422.0"/>
+  <rect x="1164" y="372" width="36" height="15" fill="#ffffff" fill-opacity="0.92" rx="3"/>
+  <text class="card-text" x="1182" y="383">M</text>
+  <line class="line" x1="901" y1="680" x2="1102" y2="636"/>
+  <rect x="984" y="636" width="36" height="15" fill="#ffffff" fill-opacity="0.92" rx="3"/>
+  <text class="card-text" x="1002" y="647">1</text>
+  <line class="line" x1="1162.4" y1="600.0" x2="1162.4" y2="468.0"/>
+  <line class="line" x1="1157.6" y1="600.0" x2="1157.6" y2="468.0"/>
+  <rect x="1164" y="524" width="36" height="15" fill="#ffffff" fill-opacity="0.92" rx="3"/>
+  <text class="card-text" x="1182" y="535">N</text>
+  <line class="line" x1="450" y1="886" x2="450" y2="682"/>
+  <rect x="454" y="775" width="36" height="15" fill="#ffffff" fill-opacity="0.92" rx="3"/>
+  <text class="card-text" x="472" y="786">1</text>
+  <line class="line" x1="452.4" y1="618.0" x2="452.4" y2="468.0"/>
+  <line class="line" x1="447.6" y1="618.0" x2="447.6" y2="468.0"/>
+  <rect x="454" y="535" width="36" height="15" fill="#ffffff" fill-opacity="0.92" rx="3"/>
+  <text class="card-text" x="472" y="546">N</text>
+  <line class="line" x1="817.6" y1="719.0" x2="817.6" y2="780.0"/>
+  <line class="line" x1="822.4" y1="719.0" x2="822.4" y2="780.0"/>
+  <text class="note-text" x="635" y="754">employee_type (Total, Disjoint)</text>
+  <circle class="eer-circle" cx="820" cy="800" r="20"/>
+  <text class="eer-circle-text" x="820" y="800">d</text>
+  <line class="line" x1="802" y1="810" x2="520" y2="886"/>
+  <line class="line" x1="838" y1="810" x2="1040" y2="886"/>
+  <path d="M 656 841 A 11 11 0 1 0 674 851" fill="none" stroke="#1d4ed8" stroke-width="2.4" transform="rotate(-108 665 846)"/>
+  <path d="M 930 841 A 11 11 0 1 0 948 851" fill="none" stroke="#1d4ed8" stroke-width="2.4" transform="rotate(108 939 846)"/>
+  <text class="note-text" x="615" y="832" fill="#1d4ed8" font-weight="700">'Pharmacist'</text>
+  <text class="note-text" x="935" y="832" fill="#1d4ed8" font-weight="700">'Technician'</text>
+  <rect class="entity-box" x="128.0" y="152.0" width="144" height="46"/>
+  <text class="entity-text" x="200" y="175">SUPPLIERS</text>
+  <rect class="entity-box" x="566.0" y="152.0" width="148" height="46"/>
+  <text class="entity-text" x="640" y="175">MEDICINES</text>
+  <rect class="entity-box" x="1086.0" y="152.0" width="148" height="46"/>
+  <text class="entity-text" x="1160" y="175">INVENTORY</text>
+  <rect class="entity-box" x="369.0" y="422.0" width="162" height="46"/>
+  <text class="entity-text" x="450" y="445">PRESCRIPTIONS</text>
+  <rect class="entity-box" x="746.0" y="422.0" width="148" height="46"/>
+  <text class="entity-text" x="820" y="445">CUSTOMERS</text>
+  <rect class="entity-box" x="1086.0" y="422.0" width="148" height="46"/>
+  <text class="entity-text" x="1160" y="445">SALES</text>
+  <rect class="entity-box" x="739.0" y="671.0" width="162" height="48"/>
+  <text class="entity-text" x="820" y="695">EMPLOYEES</text>
+  <rect class="sub-entity-box" x="364.0" y="886.0" width="172" height="48"/>
+  <text class="entity-text" x="450" y="910">PHARMACISTS</text>
+  <rect class="sub-entity-box" x="976.0" y="886.0" width="208" height="48"/>
+  <text class="entity-text" x="1080" y="910">PHARMACY_TECHNICIANS</text>
+  <polygon class="rel-diamond" points="420,147 478,175 420,203 362,175"/>
+  <text class="rel-text" x="420" y="175">SUPPLIES</text>
+  <polygon class="rel-diamond" points="900,147 960,175 900,203 840,175"/>
+  <text class="rel-text" x="900" y="175">STORED_IN</text>
+  <polygon class="rel-diamond" points="545,280 615,310 545,340 475,310"/>
+  <text class="rel-text" x="545" y="303">PRESCRIPTION</text><text class="rel-text" x="545" y="317">_ITEMS</text>
+  <polygon class="rel-diamond" points="640,417 696,445 640,473 584,445"/>
+  <text class="rel-text" x="640" y="445">RECEIVES</text>
+  <polygon class="rel-diamond" points="990,417 1044,445 990,473 936,445"/>
+  <text class="rel-text" x="990" y="445">MAKES</text>
+  <polygon class="rel-diamond" points="820,532 878,560 820,588 762,560"/>
+  <text class="rel-text" x="820" y="560">FULFILLS</text>
+  <polygon class="rel-diamond" points="1160,280 1228,310 1160,340 1092,310"/>
+  <text class="rel-text" x="1160" y="310">SALE_ITEMS</text>
+  <polygon class="rel-diamond" points="1160,600 1224,630 1160,660 1096,630"/>
+  <text class="rel-text" x="1160" y="630">PROCESSES</text>
+  <polygon class="rel-diamond" points="450,618 518,650 450,682 382,650"/>
+  <text class="rel-text" x="450" y="643">VERIFIES</text><text class="rel-text" x="450" y="657">(Subclass Rel.)</text>
+
+  <g transform="translate(26, 620)">
+    <rect class="legend-box" x="0" y="0" width="330" height="162"/>
+    <text class="legend-title" x="14" y="24">EER Specialization Details (Ch. 4 &amp; Ch. 9)</text>
+    <circle class="eer-circle" cx="28" cy="52" r="12"/>
+    <text class="eer-circle-text" x="28" y="52" font-size="12">d</text>
+    <text class="legend-text" x="48" y="50">Disjoint: An employee is EITHER Pharmacist</text>
+    <text class="legend-text" x="48" y="65">OR Pharmacy Technician (never both).</text>
+    <line class="line" x1="16" y1="86" x2="40" y2="86"/>
+    <line class="line" x1="16" y1="91" x2="40" y2="91"/>
+    <text class="legend-text" x="48" y="90">Total Participation: Every employee must</text>
+    <text class="legend-text" x="48" y="105">belong to one of the two subclasses.</text>
+    <text class="legend-text" x="14" y="130" fill="#1d4ed8" font-weight="600">Subclass Rel.: Only Pharmacists verify Rx.</text>
+    <text class="note-text" x="14" y="149">Mapped via Option 8A (Superclass + Subclass).</text>
+  </g>
+</svg>

@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Smart Reports{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Smart Reports Center</h1>
+    <p>One-click operational, financial, expiration, and patient reports — no technical setup required.</p>
+  </div>
+</div>
+
+<!-- END-USER FRIENDLY REPORT PICKER BY BUSINESS CATEGORY -->
+<div class="card">
+  <div class="card-header">
+    <h2>Choose a Business Report</h2>
+    <span style="font-size:12px; color:#64748b;">{{ presets|length }} ready-to-run reports</span>
+  </div>
+  <div class="card-body" style="padding:16px 20px;">
+    {% for group_name, group_items in grouped_presets.items() %}
+    <div style="margin-bottom:14px;">
+      <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:#64748b; margin-bottom:7px;">{{ group_name }}</div>
+      <div style="display:flex; flex-wrap:wrap; gap:8px;">
+        {% for p in group_items %}
+        <a href="{{ url_for('sql_console', preset=p.id) }}"
+           class="btn btn-sm {{ 'btn-primary' if p.id == selected_id else 'btn-outline' }}"
+           style="font-weight:{{ '700' if p.id == selected_id else '500' }};">
+          {{ p.friendly_title }}
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+{% if error %}
+<div class="flash error"><strong>Report Error:</strong> {{ error }}</div>
+{% else %}
+<div class="card">
+  <div class="card-header">
+    <div>
+      <h2>{{ active_report_title }}</h2>
+      <div style="font-size:12px; color:#64748b; margin-top:2px;">{{ active_report_desc }}</div>
+    </div>
+    <span class="badge badge-green">{{ rows|length }} records</span>
+  </div>
+  <div style="overflow-x:auto;">
+    <table>
+      <thead>
+        <tr>
+          {% for col in display_columns %}<th>{{ col }}</th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          {% for col in columns %}<td>{{ r[col] if r[col] is not none else '—' }}</td>{% endfor %}
+        </tr>
+        {% else %}
+        <tr><td colspan="{{ columns|length or 1 }}" style="text-align:center; color:#64748b; padding:18px;">No matching records found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<!-- COLLAPSED TECHNICAL DETAILS (OPTIONAL FOR ADMIN / AUDIT) -->
+<details class="action-drawer" {{ 'open' if custom_submitted else '' }}>
+  <summary>
+    <span>Technical Details — View Underlying SQL Query (Admin / Audit)</span>
+    <span style="font-size:11.5px; color:#64748b;">Read-Only</span>
+  </summary>
+  <div class="card-body">
+    <form method="post">
+      <input type="hidden" name="preset" value="{{ selected_id }}">
+      <div class="field">
+        <label>Executed SQL Statement (Read-Only SELECT)</label>
+        <textarea name="sql_query" rows="9" style="font-family: Consolas, monospace; background:#0f172a; color:#e2e8f0; border-color:#334155;">{{ custom_sql }}</textarea>
+      </div>
+      <div style="margin-top:12px; display:flex; gap:10px; align-items:center;">
+        <button type="submit" class="btn btn-primary btn-sm">Run Custom Query</button>
+        <span style="font-size:11.5px; color:#64748b;">Read-only mode: data-modifying commands are automatically blocked.</span>
+      </div>
+    </form>
+  </div>
+</details>
+{% endblock %}

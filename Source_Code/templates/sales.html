@@ -1,0 +1,300 @@
+{% extends "base.html" %}
+{% block title %}Point of Sale{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Point of Sale</h1>
+    <p>Process OTC sales, enter new prescriptions directly at the counter, build multi-item receipts, and manage returns.</p>
+  </div>
+</div>
+
+<div class="grid-2-wide" style="align-items:start;">
+  <!-- LEFT: COMMERCIAL POS CHECKOUT -->
+  <div class="card">
+    <div class="card-header">
+      <h2>New Sale Checkout</h2>
+      <span class="badge badge-green">Register Open</span>
+    </div>
+    <div class="card-body">
+      <form method="post" action="{{ url_for('create_sale') }}" id="posForm">
+        <div class="form-grid" style="margin-bottom:14px;">
+          <div class="field">
+            <label>Served By (Staff)</label>
+            <select name="employee_id" required>
+              {% for e in employees %}
+              <option value="{{ e.employee_id }}">{{ e.full_name }} — {{ e.employee_type }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label>Payment Method</label>
+            <select name="payment_method" required>
+              <option value="Credit Card">Credit Card</option>
+              <option value="Cash">Cash</option>
+              <option value="Insurance">Insurance</option>
+              <option value="Debit Card">Debit Card</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-grid" style="margin-bottom:12px;">
+          <div class="field">
+            <label>Customer / Patient Name</label>
+            <input type="text" name="customer_name" id="customerNameInput" list="customerList"
+                   placeholder="Type existing or new customer name (blank = Walk-in)" autocomplete="off">
+            <datalist id="customerList">
+              {% for c in customers %}
+              <option value="{{ c.full_name }}">{{ c.insurance_provider }} • {{ c.phone }}</option>
+              {% endfor %}
+            </datalist>
+          </div>
+          <div class="field">
+            <label>Sale Type</label>
+            <select name="sale_mode" id="saleModeSelect" onchange="toggleRxFields()">
+              <option value="otc">OTC / Direct Sale (No Prescription)</option>
+              <option value="new_rx">New Prescription at Counter</option>
+              <option value="pending_rx">Dispense Queued Prescription ({{ pending_rx|length }})</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- INLINE NEW PRESCRIPTION AT COUNTER -->
+        <div id="newRxBox" style="display:none; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:12px 14px; margin-bottom:14px;">
+          <div style="font-size:12px; font-weight:700; color:#1d4ed8; margin-bottom:8px;">New Prescription Details (Recorded &amp; Verified at Checkout)</div>
+          <div class="form-grid">
+            <div class="field">
+              <label>Prescription / e-Rx Code</label>
+              <input type="text" name="new_rx_code" value="{{ suggested_rx }}" placeholder="RX-2026-2009">
+            </div>
+            <div class="field">
+              <label>Prescribing Doctor</label>
+              <input type="text" name="new_rx_doctor" placeholder="e.g. Dr. Hakan Bulut">
+            </div>
+            <div class="field">
+              <label>Verifying Pharmacist</label>
+              <select name="new_rx_pharmacist_id">
+                {% for ph in pharmacists %}
+                <option value="{{ ph.employee_id }}">{{ ph.full_name }} ({{ ph.license_number }})</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="field">
+              <label>Dosage Instructions</label>
+              <input type="text" name="new_rx_dosage" value="1 tablet twice daily after meals">
+            </div>
+          </div>
+        </div>
+
+        <!-- QUEUED PENDING PRESCRIPTION PICKER -->
+        <div id="pendingRxBox" style="display:none; background:#f0fdfa; border:1px solid #99f6e4; border-radius:8px; padding:12px 14px; margin-bottom:14px;">
+          <div class="field">
+            <label>Select Queued Pending Prescription</label>
+            <select name="prescription_id" id="rxSelect" onchange="syncRxCustomer()">
+              <option value="" data-customer="">Select a pending prescription...</option>
+              {% for rx in pending_rx %}
+              <option value="{{ rx.prescription_id }}" data-customer="{{ rx.customer_name }}">{{ rx.prescription_code }} — {{ rx.customer_name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+
+        <details style="margin-bottom:16px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px 12px;">
+          <summary style="cursor:pointer; font-size:12px; font-weight:600; color:#475569;">+ Optional contact details for a new customer</summary>
+          <div class="form-grid" style="margin-top:10px;">
+            <div class="field">
+              <label>Phone Number</label>
+              <input type="text" name="customer_phone" placeholder="+90-532-000-0000">
+            </div>
+            <div class="field">
+              <label>Insurance Provider</label>
+              <select name="customer_insurance">
+                <option value="None">None (Self-Pay)</option>
+                <option value="SGK">SGK</option>
+                <option value="Allianz Saglik">Allianz Saglik</option>
+                <option value="Acibadem Sigorta">Acibadem Sigorta</option>
+                <option value="AXA Sigorta">AXA Sigorta</option>
+              </select>
+            </div>
+          </div>
+        </details>
+
+        <!-- MEDICINE CART -->
+        <div style="border-top:1px solid #e2e8f0; padding-top:14px; margin-bottom:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <label style="font-size:12.5px; font-weight:700; color:#0f172a; text-transform:uppercase; letter-spacing:0.04em;">Medicines in Receipt</label>
+            <button type="button" class="btn btn-outline btn-sm" onclick="addCartRow()">+ Add Another Medicine</button>
+          </div>
+
+          <div id="cartRows" style="display:flex; flex-direction:column; gap:10px;">
+            <div class="cart-row" style="display:grid; grid-template-columns: minmax(0, 1fr) 68px 76px 30px; gap:8px; align-items:center;">
+              <select name="inventory_id" class="batch-select" onchange="recalcCart()" required style="min-width:0; width:100%; padding:8px 8px; border:1px solid #cbd5e1; border-radius:7px; font-size:12.5px; background:#fff; text-overflow:ellipsis;">
+                {% for b in batches %}
+                <option value="{{ b.inventory_id }}" data-price="{{ b.unit_price }}" data-stock="{{ b.quantity_in_stock }}" data-expired="{{ b.is_expired }}">
+                  {{ b.medicine_name }} {{ b.strength }} — {{ b.batch_number }} ({{ b.quantity_in_stock }} left • ${{ "%.2f"|format(b.unit_price) }}){% if b.is_expired %} [EXPIRED]{% endif %}
+                </option>
+                {% endfor %}
+              </select>
+              <input type="number" name="quantity" class="qty-input" value="1" min="1" oninput="recalcCart()" required
+                     style="min-width:0; width:100%; padding:8px 8px; border:1px solid #cbd5e1; border-radius:7px; font-size:13px; text-align:right;">
+              <div class="line-subtotal num" style="font-weight:700; font-size:13.5px; color:#0f172a;">$0.00</div>
+              <button type="button" class="btn btn-outline btn-sm remove-btn" onclick="removeCartRow(this)" title="Remove item" style="padding:5px; justify-content:center; visibility:hidden;">&times;</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- LIVE RECEIPT SUMMARY -->
+        <div style="background:#0f172a; color:#fff; border-radius:10px; padding:14px 18px; display:flex; justify-content:space-between; align-items:center; margin-top:14px;">
+          <div>
+            <div style="font-size:11px; color:#94a3b8; text-transform:uppercase; letter-spacing:0.05em;">Estimated Receipt Total</div>
+            <div id="grandTotal" style="font-size:24px; font-weight:800; color:#5eead4; font-variant-numeric:tabular-nums;">$0.00</div>
+          </div>
+          <button type="submit" class="btn btn-primary" style="padding:10px 22px; font-size:14px;">Complete Sale</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- RIGHT: COUNTER SUMMARY & ON-DUTY STAFF -->
+  <div>
+    <div class="card">
+      <div class="card-header"><h2>Counter Summary</h2></div>
+      <div class="card-body">
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:14px;">
+          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px;">
+            <div style="font-size:11px; font-weight:600; color:#64748b; text-transform:uppercase;">Completed Sales</div>
+            <div style="font-size:22px; font-weight:800; color:#0f172a; margin-top:2px;">{{ sales_rows|length }}</div>
+          </div>
+          <div style="background:#f0fdfa; border:1px solid #99f6e4; border-radius:8px; padding:12px;">
+            <div style="font-size:11px; font-weight:600; color:#0f766e; text-transform:uppercase;">Pending Rx Queue</div>
+            <div style="font-size:22px; font-weight:800; color:#0f766e; margin-top:2px;">{{ pending_rx|length }}</div>
+          </div>
+        </div>
+        <div style="font-size:12.5px; color:#475569; line-height:1.6;">
+          <p style="margin-bottom:6px;"><strong>Automatic Checkout Safeguards:</strong></p>
+          <ul style="margin-left:18px;">
+            <li>Expired quarantine batches are automatically blocked at checkout.</li>
+            <li>New prescriptions entered at the counter require a licensed pharmacist.</li>
+            <li>Stock updates per batch automatically on sale and restores on return.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h2>On-Duty Pharmacy Staff</h2></div>
+      <table>
+        <thead><tr><th>Name</th><th>Role</th></tr></thead>
+        <tbody>
+          {% for e in employees %}
+          <tr>
+            <td><strong>{{ e.full_name }}</strong></td>
+            <td><span class="badge {{ 'badge-blue' if e.employee_type == 'Pharmacist' else 'badge-green' }}">{{ e.employee_type }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- RECENT RECEIPTS LEDGER -->
+<div class="card">
+  <div class="card-header"><h2>Recent Receipts &amp; Returns ({{ sales_rows|length }})</h2></div>
+  <table>
+    <thead>
+      <tr>
+        <th>Receipt</th>
+        <th>Date &amp; Time</th>
+        <th>Customer</th>
+        <th>Served By</th>
+        <th>Payment</th>
+        <th>Items</th>
+        <th class="num">Total</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for s in sales_rows %}
+      <tr>
+        <td class="mono"><strong>#{{ s.sale_id }}</strong>{% if s.prescription_code %}<br><span class="badge badge-blue">{{ s.prescription_code }}</span>{% endif %}</td>
+        <td class="mono" style="font-size:11.5px;">{{ s.sale_date[:16] }}</td>
+        <td><strong>{{ s.customer_name }}</strong></td>
+        <td>{{ s.employee_name }}<br><span style="color:#64748b; font-size:11px;">{{ s.employee_type }}</span></td>
+        <td><span class="badge badge-slate">{{ s.payment_method }}</span></td>
+        <td>
+          {% for it in items_by_sale.get(s.sale_id, []) %}
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px; font-size:12.5px;">
+            <span><strong>{{ it.medicine_name }}</strong> <span class="mono" style="color:#64748b;">({{ it.batch_number }})</span> &times;{{ it.quantity }} = ${{ "%.2f"|format(it.line_total) }}</span>
+            <form method="post" action="{{ url_for('return_sale_item', sale_item_id=it.sale_item_id) }}" style="margin:0;">
+              <button type="submit" class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:11px;">Return</button>
+            </form>
+          </div>
+          {% else %}
+          <span style="color:#64748b; font-size:12px;">All items refunded</span>
+          {% endfor %}
+        </td>
+        <td class="num"><strong>${{ "%.2f"|format(s.total_amount) }}</strong></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<script>
+function toggleRxFields() {
+  const mode = document.getElementById('saleModeSelect').value;
+  document.getElementById('newRxBox').style.display = (mode === 'new_rx') ? 'block' : 'none';
+  document.getElementById('pendingRxBox').style.display = (mode === 'pending_rx') ? 'block' : 'none';
+}
+
+function recalcCart() {
+  let grand = 0;
+  document.querySelectorAll('#cartRows .cart-row').forEach(row => {
+    const sel = row.querySelector('.batch-select');
+    const qty = parseInt(row.querySelector('.qty-input').value || '0', 10);
+    const opt = sel.options[sel.selectedIndex];
+    const price = parseFloat(opt ? opt.dataset.price : '0');
+    const sub = Math.max(0, qty) * price;
+    row.querySelector('.line-subtotal').textContent = '$' + sub.toFixed(2);
+    grand += sub;
+  });
+  document.getElementById('grandTotal').textContent = '$' + grand.toFixed(2);
+  const rows = document.querySelectorAll('#cartRows .cart-row');
+  rows.forEach(r => {
+    r.querySelector('.remove-btn').style.visibility = rows.length > 1 ? 'visible' : 'hidden';
+  });
+}
+
+function addCartRow() {
+  const container = document.getElementById('cartRows');
+  const first = container.querySelector('.cart-row');
+  const clone = first.cloneNode(true);
+  clone.querySelector('.qty-input').value = 1;
+  if (clone.querySelector('.batch-select').options.length > 1) {
+    clone.querySelector('.batch-select').selectedIndex = Math.min(container.children.length, clone.querySelector('.batch-select').options.length - 1);
+  }
+  container.appendChild(clone);
+  recalcCart();
+}
+
+function removeCartRow(btn) {
+  const container = document.getElementById('cartRows');
+  if (container.children.length > 1) {
+    btn.closest('.cart-row').remove();
+    recalcCart();
+  }
+}
+
+function syncRxCustomer() {
+  const sel = document.getElementById('rxSelect');
+  const cust = sel.options[sel.selectedIndex].dataset.customer;
+  if (cust) {
+    document.getElementById('customerNameInput').value = cust;
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  recalcCart();
+  toggleRxFields();
+});
+</script>
+{% endblock %}

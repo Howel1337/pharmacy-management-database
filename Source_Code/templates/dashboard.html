@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Pharmacy Overview</h1>
+    <p>Daily operations summary, active inventory health, expiration alerts, and sales performance.</p>
+  </div>
+  <div style="display:flex; gap:10px;">
+    <a href="{{ url_for('sales') }}" class="btn btn-primary">+ New Sale</a>
+    <a href="{{ url_for('inventory') }}" class="btn btn-outline">Manage Stock</a>
+  </div>
+</div>
+
+<div class="kpi-grid">
+  <div class="kpi-card kpi-teal">
+    <div class="kpi-label">Active Catalog / Usable Stock</div>
+    <div class="kpi-val">{{ kpis.total_medicines }} <span style="font-size:16px; color:#64748b;">({{ kpis.usable_units }} units)</span></div>
+    <div class="kpi-sub">Tracked across valid shelf batches</div>
+  </div>
+  <div class="kpi-card kpi-red">
+    <div class="kpi-label">Expiry Alerts (&le;90 Days)</div>
+    <div class="kpi-val">{{ kpis.expiring_alerts }}</div>
+    <div class="kpi-sub">{{ kpis.expired_batches }} expired batches in quarantine</div>
+  </div>
+  <div class="kpi-card kpi-amber">
+    <div class="kpi-label">Low-Stock Reorder Alerts</div>
+    <div class="kpi-val">{{ kpis.low_stock_count }}</div>
+    <div class="kpi-sub">Medicines at or below reorder threshold</div>
+  </div>
+  <div class="kpi-card kpi-blue">
+    <div class="kpi-label">Total Sales Revenue</div>
+    <div class="kpi-val">${{ "%.2f"|format(kpis.total_revenue) }}</div>
+    <div class="kpi-sub">{{ kpis.total_sales }} completed sales • {{ kpis.pending_rx }} pending prescriptions</div>
+  </div>
+</div>
+
+<div class="grid-2-wide">
+  <div class="card">
+    <div class="card-header">
+      <h2>Expiring &amp; Expired Stock</h2>
+      <a href="{{ url_for('inventory', expiry='alerts', sort='expiry_asc') }}" class="btn btn-outline btn-sm">Open Inventory</a>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Medicine</th>
+          <th>Batch</th>
+          <th class="num">Qty</th>
+          <th>Expiry Date</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in expiring_soon %}
+        <tr>
+          <td><strong>{{ item.medicine_name }}</strong><br><span style="color:#64748b; font-size:11.5px;">{{ item.supplier_name }}</span></td>
+          <td class="mono">{{ item.batch_number }}</td>
+          <td class="num">{{ item.quantity_in_stock }}</td>
+          <td class="mono">{{ item.expiry_date }}</td>
+          <td>
+            {% if item.expiry_status == 'Expired' %}
+              <span class="badge badge-red">Expired ({{ item.days_until_expiry }}d)</span>
+            {% elif '30d' in item.expiry_status %}
+              <span class="badge badge-amber">Critical ({{ item.days_until_expiry }}d)</span>
+            {% else %}
+              <span class="badge badge-blue">Warning ({{ item.days_until_expiry }}d)</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h2>Revenue by Therapeutic Category</h2>
+      <a href="{{ url_for('reports') }}" class="btn btn-outline btn-sm">View Reports</a>
+    </div>
+    <div class="card-body">
+      {% for c in cat_revenue %}
+      <div style="margin-bottom: 13px;">
+        <div style="display:flex; justify-content:space-between; margin-bottom:4px; font-size:13px;">
+          <span><strong>{{ c.category }}</strong> <span style="color:#64748b;">({{ c.units }} units)</span></span>
+          <strong class="num">${{ "%.2f"|format(c.revenue) }}</strong>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill" style="width: {{ (c.revenue / max_cat_rev * 100)|round(1) }}%;"></div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header">
+      <h2>Low-Stock Reorder Alerts</h2>
+      <a href="{{ url_for('inventory', status='Low Stock') }}" class="btn btn-outline btn-sm">Restock</a>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Medicine</th>
+          <th>Supplier</th>
+          <th class="num">Usable</th>
+          <th class="num">Reorder Lvl</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in low_stock %}
+        <tr>
+          <td><strong>{{ row.medicine_name }}</strong></td>
+          <td>{{ row.supplier_name }}</td>
+          <td class="num"><strong>{{ row.usable_stock }}</strong></td>
+          <td class="num">{{ row.reorder_level }}</td>
+          <td><span class="badge badge-amber">{{ row.stock_status }}</span></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" style="text-align:center; color:#64748b;">All medicines are adequately stocked.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h2>Recent Counter Sales</h2>
+      <a href="{{ url_for('sales') }}" class="btn btn-outline btn-sm">Open POS</a>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Receipt</th>
+          <th>Customer</th>
+          <th>Served By</th>
+          <th>Payment</th>
+          <th class="num">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in recent_sales %}
+        <tr>
+          <td class="mono">#{{ s.sale_id }}</td>
+          <td>{{ s.customer_name }}</td>
+          <td>{{ s.employee_name }}</td>
+          <td><span class="badge badge-slate">{{ s.payment_method }}</span></td>
+          <td class="num"><strong>${{ "%.2f"|format(s.total_amount) }}</strong></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
