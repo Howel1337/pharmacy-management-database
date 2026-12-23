@@ -3,14 +3,18 @@ PharmaCore — Pharmacy Management System (Python 3 + Flask + SQLite 3)
 """
 import os
 import re
+import sys
 import sqlite3
 import uuid
 from datetime import date, timedelta
 from flask import Flask, g, render_template, request, redirect, url_for, flash
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DB_PATH = os.path.join(BASE_DIR, "pharmacy.db")
-SQL_PATH = os.path.join(BASE_DIR, "Database.sql")
+DB_DIR = os.path.join(BASE_DIR, "Database")
+DB_PATH = os.path.join(DB_DIR, "pharmacy.db")
+SQL_PATH = os.path.join(DB_DIR, "Database.sql")
+if DB_DIR not in sys.path:
+    sys.path.insert(0, DB_DIR)
 
 app = Flask(__name__)
 app.secret_key = "pharmacore-session-secret-key"

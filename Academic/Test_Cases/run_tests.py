@@ -5,14 +5,22 @@ Generates Test_Cases/Test_Cases_and_Results.md.
 """
 import os
 import re
+import sys
 import sqlite3
 import tempfile
 import shutil
 
-from init_db import init_database, BASE_DIR, SQL_PATH, DB_PATH
+TEST_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = os.path.dirname(os.path.dirname(TEST_DIR))
+DB_DIR = os.path.join(BASE_DIR, "Database")
+SRC_DIR = os.path.join(BASE_DIR, "Source_Code")
+for p in (DB_DIR, SRC_DIR):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+from init_db import init_database, SQL_PATH, DB_PATH
 import app as flask_module
 
-TEST_DIR = os.path.join(BASE_DIR, "Test_Cases")
 os.makedirs(TEST_DIR, exist_ok=True)
 
 
@@ -229,6 +237,8 @@ def run_all_tests():
         "/reports?period=year",
         "/smart-reports",
         "/smart-reports?preset=Q14",
+        "/static/css/style.css",
+        "/static/js/app.js",
     ]
     statuses = {r: client.get(r).status_code for r in routes}
     all_200 = all(code == 200 for code in statuses.values())

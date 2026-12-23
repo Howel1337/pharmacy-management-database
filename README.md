@@ -15,34 +15,40 @@ A streamlined, 3NF/BCNF normalized **Pharmacy Management Database System** built
 ## Project Structure
 ```text
 Pharmacy_Management_Project/
-├── Database.sql                  # Full SQLite DDL, 4 Views, 4 Triggers, Sample Data, DML & 21 Queries
-├── pharmacy.db                   # Pre-built SQLite database
-├── Project_Report.pdf            # Technical report (ER/EER, 3NF proof, SQL, screenshots, 17/17 tests)
-├── Presentation.pptx             # 9-slide presentation
-├── README.md                     # Setup & project overview
-├── Diagrams/                     # ER_Diagram.png, EER_Diagram.png, Relational_Schema.png
-├── Screenshots/                  # 6 screenshots matching the 6 web app modules
-├── Test_Cases/                   # Test_Cases_and_Results.md (17/17 PASS)
-└── Source_Code/
-    ├── app.py                    # Flask web server & direct SQLite queries
-    ├── init_db.py                # Rebuilds pharmacy.db cleanly from Database.sql
-    ├── run_tests.py              # Runs all 17 automated tests
-    ├── requirements.txt          # flask
-    └── templates/                # base.html + 6 page templates
+├── README.md
+├── Database/                           # Database schema, builder & SQLite file
+│   ├── Database.sql                    # Full SQLite DDL, 4 Views, 4 Triggers, Sample Data, DML & 21 Queries
+│   ├── init_db.py                      # Rebuilds pharmacy.db cleanly from Database.sql
+│   └── pharmacy.db                     # Pre-built SQLite database
+├── Source_Code/                        # Flask Web Application (Backend + Separated Frontend)
+│   ├── app.py                          # Python + Flask backend & direct SQLite queries
+│   ├── static/
+│   │   ├── css/style.css               # All stylesheets (separated from HTML)
+│   │   └── js/app.js                   # Client-side JavaScript (cart, Rx rows, live search)
+│   └── templates/                      # Pure HTML5/Jinja2 templates (base + 6 pages)
+└── Academic/                           # Diagrams, Technical Report, Presentation & Tests
+    ├── ER_Diagram.png
+    ├── EER_Diagram.png
+    ├── Relational_Schema.png
+    ├── Project_Report.pdf
+    ├── Presentation.pptx
+    └── Test_Cases/
+        ├── run_tests.py                # 17 automated database & UI tests
+        └── Test_Cases_and_Results.md   # Verified test report (17/17 PASS)
 ```
 
 ## Quick Start
 ```bash
-pip install -r Source_Code/requirements.txt
+pip install flask
 python Source_Code/app.py
 ```
 Open **http://127.0.0.1:5050** in your browser.
 
-### Optional Utility Commands
+### Utility Commands
 ```bash
 # Reset database to clean initial state
-python Source_Code/init_db.py
+python Database/init_db.py
 
 # Run all 17 automated verification tests
-python Source_Code/run_tests.py
+python Academic/Test_Cases/run_tests.py
 ```
