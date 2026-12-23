@@ -208,8 +208,7 @@
         </td>
         <td>
           {% if rx.status == 'Pending' %}
-          <form method="post" action="{{ url_for('update_prescription_status', prescription_id=rx.prescription_id) }}" style="display:flex; gap:4px; align-items:center; margin:0;">
-            <input type="hidden" name="action" value="dispense_and_sell">
+          <form method="post" action="{{ url_for('dispense_prescription', prescription_id=rx.prescription_id) }}" style="display:flex; gap:4px; align-items:center; margin:0;">
             <select name="payment_method" style="padding:3px 5px; font-size:11px; border:1px solid #cbd5e1; border-radius:5px;">
               <option value="Insurance">Insurance</option>
               <option value="Credit Card">Card</option>

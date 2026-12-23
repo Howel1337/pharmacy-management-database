@@ -8,7 +8,6 @@
   </div>
 </div>
 
-<!-- END-USER FRIENDLY REPORT PICKER BY BUSINESS CATEGORY -->
 <div class="card">
   <div class="card-header">
     <h2>Choose a Business Report</h2>
@@ -20,7 +19,7 @@
       <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:#64748b; margin-bottom:7px;">{{ group_name }}</div>
       <div style="display:flex; flex-wrap:wrap; gap:8px;">
         {% for p in group_items %}
-        <a href="{{ url_for('sql_console', preset=p.id) }}"
+        <a href="{{ url_for('smart_reports', preset=p.id) }}"
            class="btn btn-sm {{ 'btn-primary' if p.id == selected_id else 'btn-outline' }}"
            style="font-weight:{{ '700' if p.id == selected_id else '500' }};">
           {{ p.friendly_title }}
@@ -64,7 +63,6 @@
 </div>
 {% endif %}
 
-<!-- COLLAPSED TECHNICAL DETAILS (OPTIONAL FOR ADMIN / AUDIT) -->
 <details class="action-drawer" {{ 'open' if custom_submitted else '' }}>
   <summary>
     <span>Technical Details — View Underlying SQL Query (Admin / Audit)</span>

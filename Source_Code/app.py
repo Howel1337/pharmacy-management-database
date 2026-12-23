@@ -1,5 +1,5 @@
 """
-PharmaCore — Pharmacy Management System (Flask + SQLite)
+PharmaCore — Pharmacy Management System (Python 3 + Flask + SQLite 3)
 """
 import os
 import re
@@ -37,20 +37,16 @@ def close_db(exception=None):
 
 @app.context_processor
 def inject_nav_counts():
-    """Provide live operational badge counts for the sidebar."""
-    try:
-        db = get_db()
-        exp_cnt = db.execute("SELECT COUNT(*) FROM v_expiring_medicines").fetchone()[0]
-        low_cnt = db.execute(
-            "SELECT COUNT(*) FROM v_inventory_status WHERE stock_status IN ('Low Stock', 'Out of Stock')"
-        ).fetchone()[0]
-        rx_cnt = db.execute("SELECT COUNT(*) FROM Prescriptions WHERE status = 'Pending'").fetchone()[0]
-    except Exception:
-        exp_cnt = low_cnt = rx_cnt = 0
+    """Live sidebar alert counters queried from SQLite views."""
+    db = get_db()
+    exp_cnt = db.execute("SELECT COUNT(*) FROM v_expiring_medicines").fetchone()[0]
+    low_cnt = db.execute(
+        "SELECT COUNT(*) FROM v_inventory_status WHERE stock_status IN ('Low Stock', 'Out of Stock')"
+    ).fetchone()[0]
+    rx_cnt = db.execute("SELECT COUNT(*) FROM Prescriptions WHERE status = 'Pending'").fetchone()[0]
     return {
         "nav_expiring_count": exp_cnt,
         "nav_low_stock_count": low_cnt,
-        "nav_inventory_alerts": exp_cnt + low_cnt,
         "nav_pending_rx_count": rx_cnt,
     }
 
@@ -59,27 +55,83 @@ def clean_db_error(err):
     return str(err).replace("TRIGGER ERROR: ", "")
 
 
-def load_preset_queries():
-    """Parse all 21 documented SELECT queries from Database.sql Section 6."""
-    queries = []
-    if not os.path.exists(SQL_PATH):
-        return queries
-    with open(SQL_PATH, "r", encoding="utf-8") as f:
-        text = f.read()
-    if "-- SECTION 6:" not in text:
-        return queries
-    sec6 = text.split("-- SECTION 6:")[1]
-    blocks = re.split(r"(?=-- \[Q\d+)", sec6)
-    for b in blocks:
-        b = b.strip()
-        if not b.startswith("-- [Q"):
-            continue
-        lines = b.splitlines()
-        title = lines[0].replace("-- ", "").strip()
-        sql = "\n".join(l for l in lines[1:] if not l.strip().startswith("--")).strip()
-        qid = re.search(r"Q\d+", title).group(0)
-        queries.append({"id": qid, "title": title, "sql": sql})
-    return queries
+def resolve_or_create_customer(db, typed_name, phone="", insurance="None"):
+    """Match an existing customer by typed name, or register a new customer automatically."""
+    name = (typed_name or "").strip()
+    if not name or name.lower() in ("walk-in", "walk-in customer"):
+        return None, "Walk-in Customer"
+
+    existing = db.execute(
+        "SELECT customer_id, first_name || ' ' || last_name AS full_name "
+        "FROM Customers WHERE LOWER(first_name || ' ' || last_name) = LOWER(?)",
+        (name,),
+    ).fetchone()
+    if existing:
+        return existing["customer_id"], existing["full_name"]
+
+    parts = name.split(None, 1)
+    first_name = parts[0]
+    last_name = parts[1] if len(parts) > 1 else "-"
+    gen_nid = "POS-" + uuid.uuid4().hex[:10].upper()
+    cur = db.execute("""
+        INSERT INTO Customers (first_name, last_name, national_id, phone, date_of_birth, insurance_provider, address)
+        VALUES (?, ?, ?, ?, '1990-01-01', ?, 'Registered at Pharmacy')
+    """, (first_name, last_name, gen_nid, (phone or "").strip() or "Not Provided", (insurance or "").strip() or "None"))
+    return cur.lastrowid, name
+
+
+def dispense_prescription_as_sale(db, rx_id, customer_id, pharmacist_id, payment_method):
+    """Create a linked Sale from a Prescription using FEFO (First-Expired, First-Out) stock allocation."""
+    rx_items = db.execute("""
+        SELECT pi.medicine_id, pi.prescribed_qty, m.medicine_name, m.unit_price
+        FROM Prescription_Items pi
+        JOIN Medicines m ON pi.medicine_id = m.medicine_id
+        WHERE pi.prescription_id = ?
+    """, (rx_id,)).fetchall()
+    if not rx_items:
+        raise sqlite3.IntegrityError("Prescription contains no medicines to dispense.")
+
+    cur = db.execute("""
+        INSERT INTO Sales (customer_id, employee_id, prescription_id, sale_date, payment_method)
+        VALUES (?, ?, ?, CURRENT_TIMESTAMP, ?)
+    """, (customer_id, pharmacist_id, rx_id, payment_method))
+    sale_id = cur.lastrowid
+
+    stock_log = []
+    for item in rx_items:
+        remaining = item["prescribed_qty"]
+        valid_batches = db.execute("""
+            SELECT inventory_id, batch_number, quantity_in_stock
+            FROM Inventory
+            WHERE medicine_id = ?
+              AND expiry_date >= DATE('now')
+              AND quantity_in_stock > 0
+            ORDER BY expiry_date ASC, inventory_id ASC
+        """, (item["medicine_id"],)).fetchall()
+
+        total_avail = sum(b["quantity_in_stock"] for b in valid_batches)
+        if total_avail < remaining:
+            raise sqlite3.IntegrityError(
+                f"Insufficient valid non-expired stock for {item['medicine_name']} "
+                f"(needed {remaining}, available {total_avail})."
+            )
+
+        for b in valid_batches:
+            if remaining <= 0:
+                break
+            take = min(remaining, b["quantity_in_stock"])
+            before = b["quantity_in_stock"]
+            db.execute("""
+                INSERT INTO Sale_Items (sale_id, inventory_id, quantity, unit_price)
+                VALUES (?, ?, ?, ?)
+            """, (sale_id, b["inventory_id"], take, item["unit_price"]))
+            after = db.execute("SELECT quantity_in_stock FROM Inventory WHERE inventory_id = ?", (b["inventory_id"],)).fetchone()[0]
+            stock_log.append(f"{item['medicine_name']} [{b['batch_number']}: {before} -> {after}]")
+            remaining -= take
+
+    db.execute("UPDATE Prescriptions SET status = 'Dispensed' WHERE prescription_id = ?", (rx_id,))
+    sale_total = db.execute("SELECT total_amount FROM Sales WHERE sale_id = ?", (sale_id,)).fetchone()[0]
+    return sale_id, sale_total, stock_log
 
 
 # ----------------------------------------------------------------------------
@@ -108,23 +160,17 @@ def dashboard():
     low_stock = db.execute(
         "SELECT * FROM v_inventory_status WHERE stock_status IN ('Low Stock', 'Out of Stock') ORDER BY usable_stock ASC"
     ).fetchall()
-
     expiring_soon = db.execute("SELECT * FROM v_expiring_medicines LIMIT 6").fetchall()
-
     recent_sales = db.execute("""
         SELECT sa.sale_id, sa.sale_date, sa.payment_method, sa.total_amount,
                COALESCE(c.first_name || ' ' || c.last_name, 'Walk-in Customer') AS customer_name,
-               e.first_name || ' ' || e.last_name AS employee_name,
-               COUNT(si.sale_item_id) AS item_count
+               e.first_name || ' ' || e.last_name AS employee_name
         FROM Sales sa
         LEFT JOIN Customers c ON sa.customer_id = c.customer_id
         JOIN Employees e ON sa.employee_id = e.employee_id
-        LEFT JOIN Sale_Items si ON sa.sale_id = si.sale_id
-        GROUP BY sa.sale_id
         ORDER BY sa.sale_date DESC, sa.sale_id DESC
         LIMIT 6
     """).fetchall()
-
     cat_revenue = db.execute("""
         SELECT m.category, ROUND(SUM(si.quantity * si.unit_price), 2) AS revenue, SUM(si.quantity) AS units
         FROM Sale_Items si
@@ -148,16 +194,8 @@ def dashboard():
 
 
 # ----------------------------------------------------------------------------
-# 2. UNIFIED INVENTORY & EXPIRATION CONTROL (SEARCH + FILTER + SORT)
+# 2. UNIFIED INVENTORY & EXPIRATION CONTROL
 # ----------------------------------------------------------------------------
-@app.route("/expiring")
-def expiring_redirect():
-    """Backward-compatible redirect to the unified Inventory page filtered to expiry alerts."""
-    f = request.args.get("filter", "alerts")
-    mapping = {"all": "alerts", "expired": "expired", "30": "30", "90": "90"}
-    return redirect(url_for("inventory", expiry=mapping.get(f, "alerts"), sort="expiry_asc"))
-
-
 @app.route("/inventory")
 def inventory():
     db = get_db()
@@ -167,7 +205,6 @@ def inventory():
     expiry_filter = request.args.get("expiry", "all").strip()
     sort_by = request.args.get("sort", "expiry_asc").strip()
 
-    # Summary KPIs for the unified Stock & Expiry Control header
     inv_kpis = {
         "total_medicines": db.execute("SELECT COUNT(*) FROM Medicines").fetchone()[0],
         "usable_units": db.execute(
@@ -190,12 +227,10 @@ def inventory():
         ).fetchone()[0],
     }
 
-    # Unified Batch Stock & Expiration Query with Filtering + Sorting
     batch_sql = """
         SELECT i.inventory_id, i.medicine_id, i.batch_number, i.quantity_in_stock,
-               i.manufacture_date, i.expiry_date, i.shelf_location,
-               m.medicine_name, m.generic_name, m.barcode, m.category, m.strength,
-               m.unit_price, m.reorder_level, m.requires_prescription,
+               i.expiry_date, i.shelf_location,
+               m.medicine_name, m.category, m.strength, m.unit_price,
                s.supplier_name, s.phone AS supplier_phone,
                CAST(JULIANDAY(i.expiry_date) - JULIANDAY(DATE('now')) AS INTEGER) AS days_until_expiry,
                CASE
@@ -226,12 +261,9 @@ def inventory():
         batch_sql += " AND i.expiry_date > DATE('now', '+30 days') AND i.expiry_date <= DATE('now', '+90 days') AND i.quantity_in_stock > 0"
     elif expiry_filter == "valid":
         batch_sql += " AND i.expiry_date > DATE('now', '+90 days') AND i.quantity_in_stock > 0"
-    if status_filter == "Low Stock":
-        batch_sql += " AND m.medicine_id IN (SELECT medicine_id FROM v_inventory_status WHERE stock_status = 'Low Stock')"
-    elif status_filter == "Out of Stock":
-        batch_sql += " AND m.medicine_id IN (SELECT medicine_id FROM v_inventory_status WHERE stock_status = 'Out of Stock')"
-    elif status_filter == "In Stock":
-        batch_sql += " AND m.medicine_id IN (SELECT medicine_id FROM v_inventory_status WHERE stock_status = 'In Stock')"
+    if status_filter in ("Low Stock", "Out of Stock", "In Stock"):
+        batch_sql += " AND m.medicine_id IN (SELECT medicine_id FROM v_inventory_status WHERE stock_status = ?)"
+        b_params.append(status_filter)
 
     batch_sort_map = {
         "expiry_asc":  "i.expiry_date ASC, m.medicine_name ASC",
@@ -245,7 +277,6 @@ def inventory():
     batch_sql += " ORDER BY " + batch_sort_map.get(sort_by, batch_sort_map["expiry_asc"])
     batches = db.execute(batch_sql, b_params).fetchall()
 
-    # Medicine-Level Catalog Summary (respects Search, Category, Stock Status & Sort)
     med_sql = "SELECT * FROM v_inventory_status WHERE 1=1"
     m_params = []
     if q:
@@ -360,7 +391,6 @@ def restock_batch(inventory_id):
 
 
 @app.route("/inventory/dispose/<int:inventory_id>", methods=["POST"])
-@app.route("/expiring/dispose/<int:inventory_id>", methods=["POST"])
 def dispose_batch(inventory_id):
     db = get_db()
     try:
@@ -378,62 +408,8 @@ def dispose_batch(inventory_id):
 
 
 # ----------------------------------------------------------------------------
-# 3. PRESCRIPTIONS & PATIENTS (MULTI-DRUG + SEARCHABLE PATIENT + AUTO-SALE)
+# 3. PRESCRIPTIONS & PATIENTS
 # ----------------------------------------------------------------------------
-def dispense_prescription_as_sale(db, rx_id, customer_id, pharmacist_id, payment_method):
-    """Create a linked Sale from a Prescription using FEFO (First-Expired, First-Out) stock allocation."""
-    rx_items = db.execute("""
-        SELECT pi.medicine_id, pi.prescribed_qty, m.medicine_name, m.unit_price
-        FROM Prescription_Items pi
-        JOIN Medicines m ON pi.medicine_id = m.medicine_id
-        WHERE pi.prescription_id = ?
-    """, (rx_id,)).fetchall()
-    if not rx_items:
-        raise sqlite3.IntegrityError("Prescription contains no medicines to dispense.")
-
-    cur = db.execute("""
-        INSERT INTO Sales (customer_id, employee_id, prescription_id, sale_date, payment_method)
-        VALUES (?, ?, ?, CURRENT_TIMESTAMP, ?)
-    """, (customer_id, pharmacist_id, rx_id, payment_method))
-    sale_id = cur.lastrowid
-
-    stock_log = []
-    for item in rx_items:
-        remaining = item["prescribed_qty"]
-        valid_batches = db.execute("""
-            SELECT inventory_id, batch_number, quantity_in_stock
-            FROM Inventory
-            WHERE medicine_id = ?
-              AND expiry_date >= DATE('now')
-              AND quantity_in_stock > 0
-            ORDER BY expiry_date ASC, inventory_id ASC
-        """, (item["medicine_id"],)).fetchall()
-
-        total_avail = sum(b["quantity_in_stock"] for b in valid_batches)
-        if total_avail < remaining:
-            raise sqlite3.IntegrityError(
-                f"Insufficient valid non-expired stock for {item['medicine_name']} "
-                f"(needed {remaining}, available {total_avail})."
-            )
-
-        for b in valid_batches:
-            if remaining <= 0:
-                break
-            take = min(remaining, b["quantity_in_stock"])
-            before = b["quantity_in_stock"]
-            db.execute("""
-                INSERT INTO Sale_Items (sale_id, inventory_id, quantity, unit_price)
-                VALUES (?, ?, ?, ?)
-            """, (sale_id, b["inventory_id"], take, item["unit_price"]))
-            after = db.execute("SELECT quantity_in_stock FROM Inventory WHERE inventory_id = ?", (b["inventory_id"],)).fetchone()[0]
-            stock_log.append(f"{item['medicine_name']} [{b['batch_number']}: {before} -> {after}]")
-            remaining -= take
-
-    db.execute("UPDATE Prescriptions SET status = 'Dispensed' WHERE prescription_id = ?", (rx_id,))
-    sale_total = db.execute("SELECT total_amount FROM Sales WHERE sale_id = ?", (sale_id,)).fetchone()[0]
-    return sale_id, sale_total, stock_log
-
-
 @app.route("/prescriptions")
 def prescriptions():
     db = get_db()
@@ -449,7 +425,7 @@ def prescriptions():
 
     customers = db.execute("SELECT * FROM Customers ORDER BY customer_id DESC").fetchall()
     pharmacists = db.execute("""
-        SELECT e.employee_id, e.first_name || ' ' || e.last_name AS full_name, ph.license_number, ph.specialization
+        SELECT e.employee_id, e.first_name || ' ' || e.last_name AS full_name, ph.license_number
         FROM Employees e JOIN Pharmacists ph ON e.employee_id = ph.employee_id
         ORDER BY full_name
     """).fetchall()
@@ -461,8 +437,6 @@ def prescriptions():
         ORDER BY m.medicine_name
     """).fetchall()
     suggested_rx = f"RX-{date.today().year}-{2000 + db.execute('SELECT COUNT(*) FROM Prescriptions').fetchone()[0] + 1}"
-    today_str = date.today().isoformat()
-    expiry_default = (date.today() + timedelta(days=30)).isoformat()
 
     return render_template(
         "prescriptions.html",
@@ -473,8 +447,8 @@ def prescriptions():
         pharmacists=pharmacists,
         medicines=medicines,
         suggested_rx=suggested_rx,
-        today_str=today_str,
-        expiry_default=expiry_default,
+        today_str=date.today().isoformat(),
+        expiry_default=(date.today() + timedelta(days=30)).isoformat(),
     )
 
 
@@ -482,22 +456,15 @@ def prescriptions():
 def add_prescription():
     db = get_db()
     try:
-        # Resolve patient via typed search box (or fallback customer_id)
         typed_patient = request.form.get("customer_name", "").strip()
-        legacy_cust_id = request.form.get("customer_id", "").strip()
-        patient_phone = request.form.get("customer_phone", "").strip()
-        patient_insurance = request.form.get("customer_insurance", "SGK").strip()
-
-        if typed_patient:
-            cust_id, cust_label = resolve_or_create_customer(db, typed_patient, patient_phone, patient_insurance)
-            if not cust_id:
-                raise sqlite3.IntegrityError("Please enter a valid patient name.")
-        elif legacy_cust_id:
-            cust_id = int(legacy_cust_id)
-            row = db.execute("SELECT first_name || ' ' || last_name FROM Customers WHERE customer_id = ?", (cust_id,)).fetchone()
-            cust_label = row[0] if row else "Patient"
-        else:
-            raise sqlite3.IntegrityError("Patient name is required.")
+        cust_id, cust_label = resolve_or_create_customer(
+            db,
+            typed_patient,
+            request.form.get("customer_phone", ""),
+            request.form.get("customer_insurance", "SGK"),
+        )
+        if not cust_id:
+            raise sqlite3.IntegrityError("Please enter a valid patient name.")
 
         pharmacist_id = int(request.form["pharmacist_id"])
         rx_code = request.form["prescription_code"].strip()
@@ -508,17 +475,15 @@ def add_prescription():
         auto_sell = request.form.get("auto_sell") == "1"
         payment_method = request.form.get("payment_method", "Insurance")
 
-        # Parse multiple medicines with individual quantities & dosage instructions
-        med_ids = request.form.getlist("medicine_id")
-        qtys = request.form.getlist("prescribed_qty")
-        dosages = request.form.getlist("dosage_instructions")
-
         merged_items = {}
-        for mid_raw, qty_raw, dos_raw in zip(med_ids, qtys, dosages):
+        for mid_raw, qty_raw, dos_raw in zip(
+            request.form.getlist("medicine_id"),
+            request.form.getlist("prescribed_qty"),
+            request.form.getlist("dosage_instructions"),
+        ):
             if not mid_raw or not qty_raw:
                 continue
-            mid = int(mid_raw)
-            qty = int(qty_raw)
+            mid, qty = int(mid_raw), int(qty_raw)
             dos = dos_raw.strip() or "As directed by physician"
             if mid in merged_items:
                 prev_q, prev_d = merged_items[mid]
@@ -554,43 +519,33 @@ def add_prescription():
             )
         else:
             db.commit()
-            flash(
-                f"Prescription {rx_code} saved as Pending ({len(merged_items)} medicine(s)) for {cust_label}.",
-                "success",
-            )
+            flash(f"Prescription {rx_code} saved as Pending ({len(merged_items)} medicine(s)) for {cust_label}.", "success")
     except sqlite3.Error as e:
         db.rollback()
         flash(f"Could not save prescription: {clean_db_error(e)}", "error")
     return redirect(url_for("prescriptions"))
 
 
-@app.route("/prescriptions/status/<int:prescription_id>", methods=["POST"])
-def update_prescription_status(prescription_id):
+@app.route("/prescriptions/dispense/<int:prescription_id>", methods=["POST"])
+def dispense_prescription(prescription_id):
     db = get_db()
-    action = request.form.get("action", "status_only")
-    new_status = request.form.get("status", "Dispensed")
     payment_method = request.form.get("payment_method", "Insurance")
     try:
-        if action == "dispense_and_sell":
-            rx = db.execute(
-                "SELECT prescription_id, prescription_code, customer_id, pharmacist_id, status FROM Prescriptions WHERE prescription_id = ?",
-                (prescription_id,),
-            ).fetchone()
-            if not rx:
-                raise sqlite3.IntegrityError("Prescription not found.")
-            sale_id, sale_total, stock_log = dispense_prescription_as_sale(
-                db, rx["prescription_id"], rx["customer_id"], rx["pharmacist_id"], payment_method
-            )
-            db.commit()
-            flash(
-                f"Prescription {rx['prescription_code']} dispensed & Sale #{sale_id} created "
-                f"(${sale_total:.2f} • {payment_method}). Stock updated: {', '.join(stock_log)}.",
-                "success",
-            )
-        else:
-            db.execute("UPDATE Prescriptions SET status = ? WHERE prescription_id = ?", (new_status, prescription_id))
-            db.commit()
-            flash(f"Prescription marked as {new_status}.", "success")
+        rx = db.execute(
+            "SELECT prescription_id, prescription_code, customer_id, pharmacist_id FROM Prescriptions WHERE prescription_id = ?",
+            (prescription_id,),
+        ).fetchone()
+        if not rx:
+            raise sqlite3.IntegrityError("Prescription not found.")
+        sale_id, sale_total, stock_log = dispense_prescription_as_sale(
+            db, rx["prescription_id"], rx["customer_id"], rx["pharmacist_id"], payment_method
+        )
+        db.commit()
+        flash(
+            f"Prescription {rx['prescription_code']} dispensed & Sale #{sale_id} created "
+            f"(${sale_total:.2f} • {payment_method}). Stock updated: {', '.join(stock_log)}.",
+            "success",
+        )
     except sqlite3.Error as e:
         db.rollback()
         flash(f"Dispense failed: {clean_db_error(e)}", "error")
@@ -622,7 +577,7 @@ def add_customer():
 
 
 # ----------------------------------------------------------------------------
-# 4. POINT OF SALE (OTC, NEW PRESCRIPTION AT COUNTER, OR PENDING RX + CART)
+# 4. POINT OF SALE (POS CHECKOUT & RETURNS)
 # ----------------------------------------------------------------------------
 @app.route("/sales")
 def sales():
@@ -641,14 +596,13 @@ def sales():
         ORDER BY full_name
     """).fetchall()
     pending_rx = db.execute("""
-        SELECT p.prescription_id, p.prescription_code, c.customer_id,
-               c.first_name || ' ' || c.last_name AS customer_name
+        SELECT p.prescription_id, p.prescription_code, c.first_name || ' ' || c.last_name AS customer_name
         FROM Prescriptions p JOIN Customers c ON p.customer_id = c.customer_id
         WHERE p.status = 'Pending'
           AND p.prescription_id NOT IN (SELECT prescription_id FROM Sales WHERE prescription_id IS NOT NULL)
     """).fetchall()
     batches = db.execute("""
-        SELECT i.inventory_id, m.medicine_name, m.strength, m.dosage_form, m.requires_prescription,
+        SELECT i.inventory_id, m.medicine_name, m.strength,
                i.batch_number, i.quantity_in_stock, i.expiry_date, m.unit_price,
                CASE WHEN i.expiry_date < DATE('now') THEN 1 ELSE 0 END AS is_expired
         FROM Inventory i JOIN Medicines m ON i.medicine_id = m.medicine_id
@@ -695,32 +649,6 @@ def sales():
     )
 
 
-def resolve_or_create_customer(db, typed_name, phone="", insurance="None"):
-    """Match an existing customer by typed name, or register a new customer automatically."""
-    name = (typed_name or "").strip()
-    if not name or name.lower() in ("walk-in", "walk-in customer"):
-        return None, "Walk-in Customer"
-
-    existing = db.execute(
-        "SELECT customer_id, first_name || ' ' || last_name AS full_name FROM Customers WHERE LOWER(first_name || ' ' || last_name) = LOWER(?)",
-        (name,),
-    ).fetchone()
-    if existing:
-        return existing["customer_id"], existing["full_name"]
-
-    parts = name.split(None, 1)
-    first_name = parts[0]
-    last_name = parts[1] if len(parts) > 1 else "-"
-    gen_nid = "POS-" + uuid.uuid4().hex[:10].upper()
-    cust_phone = (phone or "").strip() or "Not Provided"
-    cust_ins = (insurance or "").strip() or "None"
-    cur = db.execute("""
-        INSERT INTO Customers (first_name, last_name, national_id, phone, date_of_birth, insurance_provider, address)
-        VALUES (?, ?, ?, ?, '1990-01-01', ?, 'Registered at POS')
-    """, (first_name, last_name, gen_nid, cust_phone, cust_ins))
-    return cur.lastrowid, name
-
-
 @app.route("/sales/create", methods=["POST"])
 def create_sale():
     db = get_db()
@@ -728,28 +656,22 @@ def create_sale():
     sale_mode = request.form.get("sale_mode", "otc")
     rx_id = request.form.get("prescription_id") or None
     payment_method = request.form["payment_method"]
-
     typed_customer = request.form.get("customer_name", "").strip()
-    legacy_cust_id = request.form.get("customer_id", "").strip()
-    customer_phone = request.form.get("customer_phone", "").strip()
-    customer_insurance = request.form.get("customer_insurance", "None").strip()
 
-    inv_ids = request.form.getlist("inventory_id")
-    qtys = request.form.getlist("quantity")
-    items = [(int(i), int(q)) for i, q in zip(inv_ids, qtys) if i and q]
-
+    items = [
+        (int(i), int(q))
+        for i, q in zip(request.form.getlist("inventory_id"), request.form.getlist("quantity"))
+        if i and q
+    ]
     if not items:
         flash("Please add at least one medicine to the receipt.", "error")
         return redirect(url_for("sales"))
 
     try:
-        # Resolve customer
         if typed_customer:
-            cust_id, cust_label = resolve_or_create_customer(db, typed_customer, customer_phone, customer_insurance)
-        elif legacy_cust_id:
-            cust_id = int(legacy_cust_id)
-            row = db.execute("SELECT first_name || ' ' || last_name FROM Customers WHERE customer_id = ?", (cust_id,)).fetchone()
-            cust_label = row[0] if row else "Customer"
+            cust_id, cust_label = resolve_or_create_customer(
+                db, typed_customer, request.form.get("customer_phone", ""), request.form.get("customer_insurance", "None")
+            )
         elif sale_mode == "pending_rx" and rx_id:
             row = db.execute("""
                 SELECT c.customer_id, c.first_name || ' ' || c.last_name
@@ -763,7 +685,6 @@ def create_sale():
         linked_rx_id = None
         rx_note = ""
 
-        # Mode: New Prescription presented directly at the counter
         if sale_mode == "new_rx":
             if not cust_id:
                 raise sqlite3.IntegrityError("Patient name is required when recording a prescription sale.")
@@ -771,17 +692,14 @@ def create_sale():
             rx_doctor = request.form.get("new_rx_doctor", "").strip() or "Attending Physician"
             rx_pharm_id = int(request.form.get("new_rx_pharmacist_id") or 1)
             rx_dosage = request.form.get("new_rx_dosage", "").strip() or "As directed by physician"
-            today_str = date.today().isoformat()
-            exp_str = (date.today() + timedelta(days=30)).isoformat()
 
             cur_rx = db.execute("""
                 INSERT INTO Prescriptions (prescription_code, customer_id, pharmacist_id, prescribing_doctor,
                                            issue_date, expiry_date, status, notes)
                 VALUES (?, ?, ?, ?, ?, ?, 'Dispensed', 'Verified and dispensed at counter')
-            """, (rx_code, cust_id, rx_pharm_id, rx_doctor, today_str, exp_str))
+            """, (rx_code, cust_id, rx_pharm_id, rx_doctor, date.today().isoformat(), (date.today() + timedelta(days=30)).isoformat()))
             linked_rx_id = cur_rx.lastrowid
 
-            # Aggregate quantities per distinct medicine_id for Prescription_Items
             med_qty_map = {}
             for inv_id, qty in items:
                 mrow = db.execute("SELECT medicine_id FROM Inventory WHERE inventory_id = ?", (inv_id,)).fetchone()
@@ -861,7 +779,7 @@ def return_sale_item(sale_item_id):
 
 
 # ----------------------------------------------------------------------------
-# 5. SALES & INVENTORY REPORTS (WEEK / MONTH / YEAR / ALL TIME)
+# 5. SALES REPORTS (WEEK / MONTH / YEAR / ALL TIME)
 # ----------------------------------------------------------------------------
 @app.route("/reports")
 def reports():
@@ -878,14 +796,10 @@ def reports():
     period_label, since_expr = period_filters[period]
 
     def period_summary(expr):
+        q = f"SELECT COUNT(*) AS cnt, ROUND(COALESCE(SUM(total_amount), 0), 2) AS rev FROM Sales"
         if expr:
-            row = db.execute(
-                f"SELECT COUNT(*) AS cnt, ROUND(COALESCE(SUM(total_amount), 0), 2) AS rev FROM Sales WHERE sale_date >= {expr}"
-            ).fetchone()
-        else:
-            row = db.execute(
-                "SELECT COUNT(*) AS cnt, ROUND(COALESCE(SUM(total_amount), 0), 2) AS rev FROM Sales"
-            ).fetchone()
+            q += f" WHERE sale_date >= {expr}"
+        row = db.execute(q).fetchone()
         return {"count": row["cnt"], "revenue": row["rev"]}
 
     period_cards = {
@@ -899,11 +813,8 @@ def reports():
     join_sa_on = f"AND s.sale_date >= {since_expr}" if since_expr else ""
 
     by_category = db.execute(f"""
-        SELECT m.category,
-               COUNT(DISTINCT si.sale_id) AS transactions,
-               SUM(si.quantity) AS units_sold,
-               ROUND(SUM(si.quantity * si.unit_price), 2) AS revenue,
-               ROUND(AVG(si.unit_price), 2) AS avg_price
+        SELECT m.category, COUNT(DISTINCT si.sale_id) AS transactions, SUM(si.quantity) AS units_sold,
+               ROUND(SUM(si.quantity * si.unit_price), 2) AS revenue, ROUND(AVG(si.unit_price), 2) AS avg_price
         FROM Sale_Items si
         JOIN Sales sa ON si.sale_id = sa.sale_id
         JOIN Inventory i ON si.inventory_id = i.inventory_id
@@ -915,11 +826,8 @@ def reports():
     max_cat = max([r["revenue"] for r in by_category], default=1)
 
     by_payment = db.execute(f"""
-        SELECT sa.payment_method,
-               COUNT(sa.sale_id) AS transactions,
-               ROUND(SUM(sa.total_amount), 2) AS revenue,
-               ROUND(AVG(sa.total_amount), 2) AS avg_basket,
-               MAX(sa.total_amount) AS max_sale
+        SELECT sa.payment_method, COUNT(sa.sale_id) AS transactions, ROUND(SUM(sa.total_amount), 2) AS revenue,
+               ROUND(AVG(sa.total_amount), 2) AS avg_basket, MAX(sa.total_amount) AS max_sale
         FROM Sales sa
         {where_sa}
         GROUP BY sa.payment_method
@@ -927,8 +835,7 @@ def reports():
     """).fetchall()
 
     top_medicines = db.execute(f"""
-        SELECT m.medicine_name, m.category,
-               SUM(si.quantity) AS units_sold,
+        SELECT m.medicine_name, m.category, SUM(si.quantity) AS units_sold,
                ROUND(SUM(si.quantity * si.unit_price), 2) AS revenue
         FROM Sale_Items si
         JOIN Sales sa ON si.sale_id = sa.sale_id
@@ -941,11 +848,9 @@ def reports():
     """).fetchall()
 
     by_employee = db.execute(f"""
-        SELECT e.first_name || ' ' || e.last_name AS employee_name,
-               e.employee_type,
+        SELECT e.first_name || ' ' || e.last_name AS employee_name, e.employee_type,
                COALESCE(ph.license_number, pt.certification_code) AS credential,
-               COUNT(s.sale_id) AS sales_count,
-               ROUND(COALESCE(SUM(s.total_amount), 0), 2) AS total_revenue
+               COUNT(s.sale_id) AS sales_count, ROUND(COALESCE(SUM(s.total_amount), 0), 2) AS total_revenue
         FROM Employees e
         LEFT JOIN Pharmacists ph ON e.employee_id = ph.employee_id
         LEFT JOIN Pharmacy_Technicians pt ON e.employee_id = pt.employee_id
@@ -955,10 +860,8 @@ def reports():
     """).fetchall()
 
     monthly_trend = db.execute(f"""
-        SELECT STRFTIME('%Y-%m', sa.sale_date) AS sales_month,
-               COUNT(sa.sale_id) AS receipt_count,
-               ROUND(SUM(sa.total_amount), 2) AS month_revenue,
-               ROUND(AVG(sa.total_amount), 2) AS avg_receipt
+        SELECT STRFTIME('%Y-%m', sa.sale_date) AS sales_month, COUNT(sa.sale_id) AS receipt_count,
+               ROUND(SUM(sa.total_amount), 2) AS month_revenue, ROUND(AVG(sa.total_amount), 2) AS avg_receipt
         FROM Sales sa
         {where_sa}
         GROUP BY STRFTIME('%Y-%m', sa.sale_date)
@@ -974,7 +877,6 @@ def reports():
         GROUP BY m.medicine_id
         ORDER BY stock_value DESC
     """).fetchall()
-    total_valuation = round(sum(r["stock_value"] for r in valuation), 2)
 
     return render_template(
         "reports.html",
@@ -990,44 +892,56 @@ def reports():
         monthly_trend=monthly_trend,
         max_month=max_month,
         valuation=valuation,
-        total_valuation=total_valuation,
+        total_valuation=round(sum(r["stock_value"] for r in valuation), 2),
     )
 
 
 # ----------------------------------------------------------------------------
-# 6. SMART REPORTS CENTER (END-USER BUSINESS REPORTS + OPTIONAL ADMIN SQL)
+# 6. SMART REPORTS CENTER (21 ONE-CLICK BUSINESS REPORTS + OPTIONAL ADMIN SQL)
 # ----------------------------------------------------------------------------
 REPORT_METADATA = {
-    "Q1":  ("Inventory & Catalog",    "Prescription-Only Medicines",      "All controlled/Rx medicines sorted from highest to lowest price."),
-    "Q2":  ("Inventory & Catalog",    "Analgesics & Vitamins",            "OTC pain relief and vitamin catalog overview."),
-    "Q3":  ("Patients & Prescriptions","Insured Patient Directory",       "Patients with active private or public health insurance coverage."),
-    "Q4":  ("Expiration & Safety",    "Expired Quarantine Stock",         "Batches past their expiry date currently held in quarantine."),
-    "Q5":  ("Expiration & Safety",    "Expiring Within 90 Days",          "All batches already expired or expiring within 30 to 90 days."),
-    "Q6":  ("Inventory & Catalog",    "Low-Stock Reorder Alerts",         "Medicines whose usable shelf stock is at or below reorder level."),
-    "Q7":  ("Inventory & Catalog",    "Active Inventory Valuation",       "Total financial value of valid shelf stock per medicine."),
-    "Q8":  ("Inventory & Catalog",    "Suppliers & Medicine Batches",     "Catalog medicines paired with their pharmaceutical distributor and batch count."),
-    "Q9":  ("Staff & Operations",     "Licensed Pharmacists",             "Registered pharmacy pharmacists, license numbers, and specializations."),
-    "Q10": ("Staff & Operations",     "Pharmacy Technicians & Shifts",    "Counter technicians, certifications, and assigned shift schedules."),
-    "Q11": ("Patients & Prescriptions","Detailed Prescription Items",     "Full medication breakdown and dosage instructions per prescription."),
-    "Q12": ("Sales & Revenue",        "Itemized Sales Ledger",            "Complete receipt-by-receipt breakdown of sold medicines and batches."),
-    "Q13": ("Patients & Prescriptions","Pending Rx Stock Check",          "Unfulfilled prescriptions cross-checked against current usable stock."),
-    "Q14": ("Sales & Revenue",        "Revenue by Medicine Category",     "Therapeutic categories generating $200+ in sales revenue."),
-    "Q15": ("Sales & Revenue",        "Sales by Payment Method",          "Revenue, receipt count, and average basket size per payment channel."),
-    "Q16": ("Staff & Operations",     "Staff Sales Leaderboard",          "Completed sales count and generated revenue by pharmacy staff member."),
-    "Q17": ("Sales & Revenue",        "Top-5 Best-Selling Medicines",     "Highest revenue medicines ranked across all completed counter sales."),
-    "Q18": ("Inventory & Catalog",    "Premium-Priced Medicines",         "Medicines priced above the average price of their own therapeutic category."),
-    "Q19": ("Sales & Revenue",        "High-Value Customers",             "Customers whose cumulative spending exceeds the pharmacy average."),
-    "Q20": ("Expiration & Safety",    "Zero-Expiry Reliable Suppliers",   "Suppliers whose delivered medicines currently have zero expired stock."),
-    "Q21": ("Patients & Prescriptions","Patients Awaiting Rx Pickup",     "Patients with verified pending prescriptions not yet dispensed at POS."),
+    "Q1":  ("Inventory & Catalog",      "Prescription-Only Medicines",    "All controlled/Rx medicines sorted from highest to lowest price."),
+    "Q2":  ("Inventory & Catalog",      "Analgesics & Vitamins",          "OTC pain relief and vitamin catalog overview."),
+    "Q3":  ("Patients & Prescriptions", "Insured Patient Directory",      "Patients with active health insurance coverage."),
+    "Q4":  ("Expiration & Safety",      "Expired Quarantine Stock",       "Batches past their expiry date currently held in quarantine."),
+    "Q5":  ("Expiration & Safety",      "Expiring Within 90 Days",        "All batches already expired or expiring within 30 to 90 days."),
+    "Q6":  ("Inventory & Catalog",      "Low-Stock Reorder Alerts",       "Medicines whose usable stock is at or below reorder level."),
+    "Q7":  ("Inventory & Catalog",      "Active Inventory Valuation",     "Total financial value of valid shelf stock per medicine."),
+    "Q8":  ("Inventory & Catalog",      "Suppliers & Medicine Batches",   "Catalog medicines paired with their distributor and batch count."),
+    "Q9":  ("Staff & Operations",       "Licensed Pharmacists",           "Registered pharmacists, license numbers, and specializations."),
+    "Q10": ("Staff & Operations",       "Pharmacy Technicians & Shifts",  "Counter technicians, certifications, and shift schedules."),
+    "Q11": ("Patients & Prescriptions", "Detailed Prescription Items",    "Medication breakdown and dosage instructions per prescription."),
+    "Q12": ("Sales & Revenue",          "Itemized Sales Ledger",          "Receipt-by-receipt breakdown of sold medicines and batches."),
+    "Q13": ("Patients & Prescriptions", "Pending Rx Stock Check",         "Unfulfilled prescriptions cross-checked against usable stock."),
+    "Q14": ("Sales & Revenue",          "Revenue by Medicine Category",   "Therapeutic categories generating $200+ in sales revenue."),
+    "Q15": ("Sales & Revenue",          "Sales by Payment Method",        "Revenue, receipt count, and average basket size per payment channel."),
+    "Q16": ("Staff & Operations",       "Staff Sales Leaderboard",        "Completed sales count and generated revenue per staff member."),
+    "Q17": ("Sales & Revenue",          "Top-5 Best-Selling Medicines",   "Highest revenue medicines ranked across completed sales."),
+    "Q18": ("Inventory & Catalog",      "Premium-Priced Medicines",       "Medicines priced above the average of their therapeutic category."),
+    "Q19": ("Sales & Revenue",          "High-Value Customers",           "Customers whose total spending exceeds the pharmacy average."),
+    "Q20": ("Expiration & Safety",      "Zero-Expiry Reliable Suppliers", "Suppliers whose delivered medicines currently have zero expired stock."),
+    "Q21": ("Patients & Prescriptions", "Patients Awaiting Rx Pickup",    "Patients with verified pending prescriptions not yet dispensed."),
 }
 
 
-def format_col_name(col):
-    return col.replace("_", " ").title().replace("Id", "ID").replace("Avg", "Avg.")
+def load_preset_queries():
+    queries = []
+    with open(SQL_PATH, "r", encoding="utf-8") as f:
+        sec6 = f.read().split("-- SECTION 6:")[1]
+    for b in re.split(r"(?=-- \[Q\d+)", sec6):
+        b = b.strip()
+        if not b.startswith("-- [Q"):
+            continue
+        lines = b.splitlines()
+        qid = re.search(r"Q\d+", lines[0]).group(0)
+        sql = "\n".join(l for l in lines[1:] if not l.strip().startswith("--")).strip()
+        grp, ftitle, fdesc = REPORT_METADATA.get(qid, ("General Reports", qid, ""))
+        queries.append({"id": qid, "group": grp, "friendly_title": ftitle, "friendly_desc": fdesc, "sql": sql})
+    return queries
 
 
-@app.route("/sql", methods=["GET", "POST"])
-def sql_console():
+@app.route("/smart-reports", methods=["GET", "POST"])
+def smart_reports():
     db = get_db()
     presets = load_preset_queries()
     grouped_presets = {
@@ -1038,21 +952,17 @@ def sql_console():
         "Staff & Operations": [],
     }
     for p in presets:
-        grp, ftitle, fdesc = REPORT_METADATA.get(p["id"], ("General Reports", p["title"], ""))
-        p["group"] = grp
-        p["friendly_title"] = ftitle
-        p["friendly_desc"] = fdesc
-        grouped_presets.setdefault(grp, []).append(p)
+        grouped_presets.setdefault(p["group"], []).append(p)
 
     selected_id = request.values.get("preset", "Q14")
     custom_submitted = request.method == "POST"
     custom_sql = request.form.get("sql_query", "").strip() if custom_submitted else ""
 
-    match = next((p for p in presets if p["id"] == selected_id), presets[0] if presets else None)
+    match = next((p for p in presets if p["id"] == selected_id), presets[0])
     if not custom_sql:
-        custom_sql = match["sql"] if match else "SELECT * FROM v_expiring_medicines;"
-        active_report_title = match["friendly_title"] if match else "Pharmacy Report"
-        active_report_desc = match["friendly_desc"] if match else ""
+        custom_sql = match["sql"]
+        active_report_title = match["friendly_title"]
+        active_report_desc = match["friendly_desc"]
     else:
         active_report_title = "Custom Query Result"
         active_report_desc = "Live read-only result generated from custom SQL statement."
@@ -1060,19 +970,19 @@ def sql_console():
     columns, display_columns, rows, error = [], [], [], None
     normalized = custom_sql.lstrip().upper()
     if not (normalized.startswith("SELECT") or normalized.startswith("WITH") or normalized.startswith("PRAGMA")):
-        error = "For safety, the report explorer only executes read-only SELECT statements."
+        error = "For safety, Smart Reports only executes read-only SELECT statements."
     else:
         try:
             cur = db.execute(custom_sql)
             columns = [d[0] for d in cur.description] if cur.description else []
-            display_columns = [format_col_name(c) for c in columns]
+            display_columns = [c.replace("_", " ").title().replace("Id", "ID").replace("Avg", "Avg.") for c in columns]
             rows = cur.fetchall()
         except sqlite3.Error as e:
             error = str(e)
 
     return render_template(
-        "sql_console.html",
-        active="sql",
+        "smart_reports.html",
+        active="smart_reports",
         presets=presets,
         grouped_presets=grouped_presets,
         selected_id=selected_id,
@@ -1091,5 +1001,5 @@ if __name__ == "__main__":
     if not os.path.exists(DB_PATH):
         from init_db import init_database
         init_database(DB_PATH, SQL_PATH)
-    print("Starting PharmaCore Pharmacy Management Suite at http://127.0.0.1:5050")
+    print("Starting PharmaCore at http://127.0.0.1:5050")
     app.run(host="127.0.0.1", port=5050, debug=False)

@@ -1,9 +1,8 @@
 """
-Automated Test Suite for Pharmacy Management Database System
-Verifies schema, constraints, EER specialization, views, triggers, 21 SQL queries, and Flask UI routes.
-Generates Test_Cases/test_results.json and Test_Cases/Test_Cases_and_Results.md.
+Automated Test Suite for PharmaCore — Pharmacy Management Database System
+Verifies schema, constraints, EER specialization, views, triggers, 21 SQL queries, and Flask UI flows.
+Generates Test_Cases/Test_Cases_and_Results.md.
 """
-import json
 import os
 import re
 import sqlite3
@@ -228,8 +227,8 @@ def run_all_tests():
         "/reports?period=week",
         "/reports?period=month",
         "/reports?period=year",
-        "/sql",
-        "/sql?preset=Q14",
+        "/smart-reports",
+        "/smart-reports?preset=Q14",
     ]
     statuses = {r: client.get(r).status_code for r in routes}
     all_200 = all(code == 200 for code in statuses.values())
@@ -242,7 +241,7 @@ def run_all_tests():
     )
 
     # TC-15: Smart Reports Admin SQL Read-Only Guard
-    resp = client.post("/sql", data={"sql_query": "DROP TABLE Medicines;"})
+    resp = client.post("/smart-reports", data={"sql_query": "DROP TABLE Medicines;"})
     guarded = b"only executes read-only SELECT" in resp.data
     record(
         "TC-15", "App Security Guard",
@@ -323,12 +322,7 @@ def run_all_tests():
     if os.path.exists(tmp_db):
         os.remove(tmp_db)
 
-    # Save JSON
-    json_path = os.path.join(TEST_DIR, "test_results.json")
-    with open(json_path, "w", encoding="utf-8") as f:
-        json.dump(results, f, indent=2)
-
-    # Save Markdown Report
+    # Save Markdown Test Report
     md_lines = [
         "# Pharmacy Management Database System — Test Cases & Verification Results",
         "",
